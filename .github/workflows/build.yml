@@ -30,7 +30,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           v=$(grep -oP 'define FW_VERSION 0x\K[0-9A-Fa-f]{4}' firmware/net.h)
-          [ "v${v^^}" = "${GITHUB_REF_NAME^^}" ] || { echo "tag $GITHUB_REF_NAME but net.h says $v"; exit 1; }
+          t=${GITHUB_REF_NAME#v}; [ "${v^^}" = "${t^^}" ] || { echo "tag $GITHUB_REF_NAME but net.h says $v"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: oepl2-zbs243
