@@ -99,6 +99,13 @@ Drivers:
 - `uc-var-27.c`, `uc-var-29.c`, `uc-var-42.c`: UltraChip variants.
 - `sem9010.c`: the segmented tags. It has its own small API (`sem9010_uk.h`): digits, icons, `epdPrint`.
 
+### Bugs in the drivers
+
+- **`loadRawBitmap()`, UC drivers (`uc-var-27.c`, `uc-var-42.c`):** the loop ends with `if (!size--) break;`. It sends `size + 1` bytes: the last one is read past the bitmap and lands in the row below it. `if (!--size) break;` (with an early return for `size == 0`) sends exactly `size`. **[verified]** by fixing it in a firmware that draws all its text this way.
+- **`clearScreen()`, `uc-var-27.c`:** sends height × width / 2 bytes per plane. The panel stores 1 bit per pixel (`loadRawBitmap()` sends width / 8 bytes per row), so / 8 is enough. It only writes zeros, so the result is right, but it takes four times as long.
+- **`selectLUT()`, `ssd-var.c`:** `malloc(150)` is used without a NULL check. With the heap exhausted, the LUT is read into, and later written from, address 0.
+- **`waveformbuffer`, `uc-var-27.c` and `uc-var-42.c`:** declared (128 bytes of XRAM each), never used.
+
 ### Waiting in sleep
 
 `drawWithSleep()` and `epdBusySleep()` wait for the end of a refresh in deep sleep. They:

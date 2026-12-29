@@ -2,6 +2,8 @@
 
 Newest first. One line per finding or correction, with the page it went to.
 
+- 2026-12-29: EPD driver bugs: UC `loadRawBitmap()` sends one byte too many, `uc-var-27.c` `clearScreen()` sends 4× the bytes, `selectLUT()` doesn't check its malloc, unused `waveformbuffer` ([sdk/board-epd.md](sdk/board-epd.md)).
+
 - 2026-12-29: Correction: 0xE000-0xE2FF is ordinary RAM while awake; only contents that must survive a sleep are lost there ([memory-map.md](memory-map.md), [firmware-pitfalls.md](firmware-pitfalls.md), `zbs243_ext.h`).
 
 - 2026-12-29: SDK reference ([sdk/](sdk/README.md)): every register in `zbs243.h`; every file and function in `zbs243_shared/`; the sharp edges found by reading the code (radio TX without timeout, `radioRxFlush()` indices, EPD sleep timeouts in the wrong units, updater without verification, EEPROM waits without timeout).
