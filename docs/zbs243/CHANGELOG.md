@@ -2,6 +2,8 @@
 
 Newest first. One line per finding or correction, with the page it went to.
 
+- 2026-12-29: SDK reference ([sdk/](sdk/README.md)): every register in `zbs243.h`; every file and function in `zbs243_shared/`; the sharp edges found by reading the code (radio TX without timeout, `radioRxFlush()` indices, EPD sleep timeouts in the wrong units, updater without verification, EEPROM waits without timeout).
+
 - 2026-12-29: First version, from probing sessions on 27-28 Dec 2026:
   - memory map, CFGPAGE pages, RAM lost in sleep ([memory-map.md](memory-map.md));
   - CLKEN map, CLKSPEED, sleep and RF wake ([clocks-power-sleep.md](clocks-power-sleep.md));
