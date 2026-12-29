@@ -1,0 +1,51 @@
+name: Tag firmware bug
+description: An OEPL2 ZBS243 tag doesn't behave as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never paste keys or pairing codes of tags you use**: the debug bundle has keys removed.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board and firmware
+      description: The tag (size, panel) and the build and version from its page in the coordinator.
+      placeholder: "2.9\" SSD, M2_ZBS_29_SSDVAR_BWR 001E"
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Coordinator and AP versions
+      placeholder: "coordinator 2.2.0, AP 030C (C6)"
+    validations:
+      required: true
+  - type: textarea
+    id: power
+    attributes:
+      label: Power
+      description: |
+        How the tag is powered: its battery (kind, voltage), a lab supply, or a programmer. A programmer that stays
+        connected can feed the tag through its pins and change its behaviour: say so.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Tag serial log
+      description: The tag's UART output (115200 baud, see flasher/README.md) around the problem. It helps more than anything else.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: bundle
+    attributes:
+      label: Debug bundle
+      description: In the coordinator, the tag's page → Debug bundle. Attach the zip here.

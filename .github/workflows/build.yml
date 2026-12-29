@@ -1,0 +1,45 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+env:
+  SDCC_VERSION: 4.4.0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDCC ${{ env.SDCC_VERSION }}
+        run: |
+          curl -sSL -o sdcc.tar.bz2 "https://sourceforge.net/projects/sdcc/files/sdcc-linux-amd64/${SDCC_VERSION}/sdcc-${SDCC_VERSION}-amd64-unknown-linux2.5.tar.bz2/download"
+          mkdir -p "$HOME/sdcc" && tar -xjf sdcc.tar.bz2 -C "$HOME/sdcc" --strip-components=1
+          echo "$HOME/sdcc/bin" >> "$GITHUB_PATH"
+      - name: Build every board
+        run: |
+          sdcc --version | head -1
+          cd firmware && ./release.sh
+      - name: Check the tag against net.h
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v=$(grep -oP 'define FW_VERSION 0x\K[0-9A-Fa-f]{4}' firmware/net.h)
+          [ "v${v^^}" = "${GITHUB_REF_NAME^^}" ] || { echo "tag $GITHUB_REF_NAME but net.h says $v"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oepl2-zbs243
+          path: firmware/dist/
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          awk -v v="## ${v^^}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" firmware/dist/* --title "OEPL2 tag firmware ${v^^}" --notes-file notes.md

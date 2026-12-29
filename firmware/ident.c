@@ -1,0 +1,140 @@
+#include "ident.h"
+#include "mem.h"
+#include "nfc.h"
+
+#include "asmUtil.h"
+#include "g5dec.h"
+#include "net.h"
+#include "oepl-definitions.h"
+#include "power.h"
+#include "printf.h"
+#include "radio.h"
+#include "tagtype.h"
+#include "timer.h"
+
+// TLV 09 (OTA URL) only when a build sets one: make OTA_URL='"https://..."'. No release page yet, so none by default.
+
+#define PART_DATA 80
+
+uint32_t __xdata identEepromSize;
+// the identify TLVs are built in awake.identBlob (mem.h): build() and the sending are both inside identSend()
+static uint8_t __xdata mLen;
+
+static void tlvStart(uint8_t t, uint8_t l) {
+    awake.identBlob[mLen++] = t;
+    awake.identBlob[mLen++] = l;
+}
+static void put8(uint8_t v) { awake.identBlob[mLen++] = v; }
+static void put16(uint16_t v) {
+    awake.identBlob[mLen++] = v;
+    awake.identBlob[mLen++] = v >> 8;
+}
+static void putStr(uint8_t t, const char __code *s) {
+    uint8_t n = 0;
+    while (s[n] && n < 100) n++;
+    tlvStart(t, n);
+    while (n--) awake.identBlob[mLen++] = *s++;
+}
+
+static void build(void) {
+    mLen = 0;
+    tlvStart(0x01, 1);  // OEPL hw type
+    put8(HW_TYPE);
+    tlvStart(0x02, 2);  // firmware version
+    put16(FW_VERSION);
+#if SCREEN_WIDTH < SCREEN_HEIGHT  // portrait-native buffer (2.9", 2.7"): landscape picture, one quarter turn
+    tlvStart(0x03, 4);  // picture size as the user sees it
+    put16(SCREEN_HEIGHT);
+    put16(SCREEN_WIDTH);
+    tlvStart(0x04, 4);  // buffer layout: quarter turns into the buffer, MSB first, 2 planes (black, red), 1 = ink
+    put8(1);
+#else
+    tlvStart(0x03, 4);
+    put16(SCREEN_WIDTH);
+    put16(SCREEN_HEIGHT);
+    tlvStart(0x04, 4);
+    put8(0);
+#endif
+    put8(0);
+    put8(2);
+    put8(1);
+    tlvStart(0x05, 1 + 9);  // colours, in plane-index order
+    put8(3);
+    put8(255); put8(255); put8(255);
+    put8(0); put8(0); put8(0);
+#ifdef ACCENT_YELLOW  // BWY panel (make ACCENT=yellow)
+    put8(255); put8(255); put8(0);
+#else
+    put8(255); put8(0); put8(0);
+#endif
+    tlvStart(0x06, 2);      // image formats: bit0 raw 1bpp, bit1 raw 2bpp, bit2 G5
+    put16(0x0007);
+    tlvStart(0x07, 5);      // transfer: max blockShift, max part, burst, min gapQ, RX buffers
+    put8(10);
+    put8(80);
+    put8(13);
+    put8(0);
+    put8(16);
+    putStr(0x08, "oepl2-zbs243-" HW_STRING);  // OTA image type
+#ifdef OTA_URL
+    putStr(0x09, OTA_URL);  // where the coordinator should look for new firmware (only when a build sets one)
+#endif
+    // features: bit1 NFC, bit4 temperature, bit5 battery sense, bit6 REDRAW, bit7 NFC writing. Every M2 board has the
+    // NFC footprint (NFC_TYPE), but only some carry the chip: the NFC bits follow the chip found at boot
+    tlvStart(0x0A, 2);
+    put16((1 << 4) | (1 << 5) | (1 << 6) | (nfcAddr ? (1 << 1) | (1 << 7) : 0));
+    putStr(0x0B, HW_STRING);
+    // G5: most colour changes one line may have (the decoder stops at G5_MAX_LINE_FLIPS stored flips; 2 of margin
+    // for the end-of-line codes). The coordinator sends busier images raw
+    tlvStart(0x0E, 2);
+    put16(G5_MAX_LINE_FLIPS - 2);
+    if (nfcAddr) {  // NFC chip: I2C address, how it was found, block 0 (serial, lock bytes, capability container)
+        uint8_t i;
+        tlvStart(0x0D, nfcBlock0Ok ? 18 : 2);
+        put8(nfcAddr);
+        put8(nfcHow);
+        if (nfcBlock0Ok)
+            for (i = 0; i < 16; i++) put8(nfcBlock0[i]);
+    }
+    if (identEepromSize) {
+        tlvStart(0x0C, 4);
+        put16(identEepromSize);
+        put16(identEepromSize >> 16);
+    }
+}
+
+bool identSend(void) {
+    static uint8_t __xdata body[2 + PART_DATA];
+    static uint8_t __xdata total, round, i, have, all;
+    static uint32_t __xdata ctr, start;
+    have = 0;
+    build();
+    total = (mLen + PART_DATA - 1) / PART_DATA;
+    all = (1 << total) - 1;
+    powerUp(PWR_RADIO);
+    radioRxEnable(true, true);
+    for (round = 0; round < 3 && have != all; round++) {
+        ctr = 0;
+        for (i = 0; i < total; i++) {
+            uint8_t n = i == total - 1 ? mLen - i * PART_DATA : PART_DATA;
+            if ((have & (1 << i)) && i != total - 1) continue;  // the last part always goes: it asks for the ACK
+            body[0] = i;
+            body[1] = total;
+            xMemCopyShort(body + 2, awake.identBlob + i * PART_DATA, n);
+            ctr = netSeal(MSG_ASSOC, netAp, netKa, KEYID_TAG, body, 2 + n);
+            netSendSealed();
+        }
+        start = timerGet();
+        while (!elapsed(start, 40)) {
+            if (netReceive(2) != MSG_ASSOC_ACK) continue;
+            if (netOpen(netKa, KEYID_TAG) && netBodyLen >= 5 && rd32(netBody) == ctr) {
+                have = netBody[4];
+                break;
+            }
+        }
+    }
+    powerDown(PWR_RADIO);
+    pr("ident: %u bytes", mLen);
+    pr(have == all ? ", acknowledged\n" : ", NOT acknowledged\n");
+    return have == all;
+}

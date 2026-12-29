@@ -1,0 +1,13 @@
+build/
+dist/
+*.rel
+*.lst
+*.rst
+*.sym
+*.asm
+*.ihx
+*.lk
+*.map
+*.mem
+fonts/preview/
+__pycache__/

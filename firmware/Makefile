@@ -1,0 +1,73 @@
+# OEPL2 tag firmware for ZBS243 tags. Builds our own modules plus OEPL drivers in place.
+#   make BUILD=M2_ZBS_29_SSDVAR_BWR      (2.9" SSD1619)
+#   make BUILD=M2_ZBS_16_SSDVAR_152_BWR  (1.54" SSD1619)
+#   make BUILD=M2_ZBS_26_SSDVAR_BWR      (2.6" 152x296 SSD)
+#   make BUILD=M2_ZBS_22_SSDVAR_BWR      (2.2" 104x212 SSD)
+SDK   := ../zbs243_shared
+BUILD ?= M2_ZBS_29_SSDVAR_BWR
+APP   ?= main
+# an accent build (ACCENT=yellow) gets its own folder
+vpath g5dec.c ../third_party/g5
+OUT   ?= build/$(APP)_$(BUILD)$(if $(ACCENT),_$(ACCENT))
+CC     = sdcc
+
+FLAGS  = -mmcs51 --model-large --std-c2x --opt-code-size --peep-file $(SDK)/cpu/8051/peep.def --fomit-frame-pointer
+FLAGS += -DSOC_ZBS243 -D$(BUILD) -DOEPL2_TEXT $(EXTRA) --xram-loc 0xe300 --xram-size 0x1D00
+ifneq ($(findstring 42_UCVAR,$(BUILD)),)
+FLAGS += -DSOLUM_42_UCVAR=0x02  # not in oepl-definitions.h: OEPL treats both 4.2" variants as type 02
+endif
+ifneq ($(findstring 26_SSDVAR,$(BUILD)),)
+FLAGS += -DSOLUM_M2_BWR_26=0x04  # not in oepl-definitions.h: OEPL1 reports the 2.6" M2 as type 04
+endif
+ifneq ($(findstring 22_SSDVAR,$(BUILD)),)
+FLAGS += -DSOLUM_M2_BWR_22=0x03  # not in oepl-definitions.h: the 2.2" M2 is type 03 (tagtypes/03.json)
+endif
+ifeq ($(ACCENT),yellow)
+FLAGS += -DACCENT_YELLOW
+endif
+ifdef OTA_URL
+FLAGS += -DOTA_URL='$(OTA_URL)'
+endif
+FLAGS += -I. -Iepd -Iinclude -I../third_party/g5 -I$(SDK) -I$(SDK)/board -I$(SDK)/soc/zbs243 -I$(SDK)/soc -I$(SDK)/cpu/8051
+LDFLAGS = --code-size 0xF800
+
+EPD_DRV = $(if $(findstring 42_UCVAR,$(BUILD)),uc-var-42,$(if $(findstring 27_UCVAR,$(BUILD)),uc-var-27,ssd-var))
+ifdef ORIG_EPD
+EPD_SRC = epd/orig_shim.c
+EPD_ORIG = board/$(EPD_DRV).c
+else
+EPD_SRC = epd/$(EPD_DRV).c
+endif
+OEPL_SRCS = $(EPD_ORIG) soc/zbs243/soc.c soc/zbs243/wdt.c soc/zbs243/sleep.c soc/zbs243/spi.c \
+            soc/zbs243/timer.c soc/zbs243/flash.c soc/zbs243/temperature.c \
+            cpu/8051/aes.c cpu/8051/printf.c cpu/8051/asmUtil.c cpu/8051/cpu.c cpu/8051/random.c
+ifeq ($(APP),main)
+LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c main.c radio.c ccm8.c power.c store.c net.c ui.c entropy.c image.c ident.c ota.c epdtiming.c battprobe.c battery.c nfc.c text.c screens.c stubs.c g5dec.c $(EPD_SRC)
+else
+LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c $(APP).c radio.c ccm8.c power.c store.c entropy.c stubs.c $(EPD_SRC)
+endif
+
+LOCAL_OBJS = $(patsubst %.c,$(OUT)/%.rel,$(LOCAL_SRCS))
+OEPL_OBJS  = $(patsubst %.c,$(OUT)/oepl/%.rel,$(OEPL_SRCS))
+
+all: $(OUT)/fw.bin
+
+$(OUT)/%.rel: %.c $(wildcard *.h) $(wildcard fonts/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) -c $< $(FLAGS) -o $@
+
+$(OUT)/oepl/%.rel: $(SDK)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $< $(FLAGS) -o $@
+
+$(OUT)/fw.ihx: $(LOCAL_OBJS) $(OEPL_OBJS)
+	$(CC) $(FLAGS) $(LDFLAGS) -o $@ $^
+
+$(OUT)/fw.bin: $(OUT)/fw.ihx
+	objcopy $< $@ -I ihex -O binary
+	@ls -l $@ | awk '{print "size:", $$5, "bytes"}'
+	@test $$(stat -c %s $@) -le 63488 || { echo "ERROR: firmware reaches 0xF800 (the infopage backup page, store.c)"; rm -f $@; exit 1; }
+	@grep -E "^(XSEG|PSEG|DSEG|ISEG)" $(OUT)/fw.map 2>/dev/null | head -0
+
+clean:
+	rm -rf build

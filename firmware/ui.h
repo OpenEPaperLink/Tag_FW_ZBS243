@@ -1,0 +1,15 @@
+#ifndef _UI_H_
+#define _UI_H_
+#include <stdbool.h>
+#include <stdint.h>
+void uiShowCode(const char __xdata *code);  // pairing screen
+void uiShowPaired(void);                   // paired, no image yet
+bool uiSession(bool (*draw)(void));  // run a display session with retries and the failure budget
+void uiEpdRetry(void);               // a new image arrived: give a given-up display one more chance
+extern uint8_t __xdata uiEpdFails, uiEpdLastFault;  // last failed session's EPD_FAULT_* bits (0x80: unknown)
+extern bool __xdata uiEpdOff;
+extern uint8_t __xdata uiSleepWeek;        // power-save refresh count (anti-ghosting offset)
+extern bool __xdata uiOvlNoSig, uiLowBatt;  // overlay icons: no signal, battery
+void uiOverlay(void);                        // draw it (panel set up, image data already sent)
+void uiShowSleeping(void);                   // no image: overlay on white
+#endif

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Coordinator problems
+    url: https://github.com/OpenEPaperLink/OEPL2_Coordinator/issues
+    about: The web UI, pairing, pictures, the firmware library.
+  - name: Protocol questions and changes
+    url: https://github.com/OpenEPaperLink/OEPL2_Protocol/issues
+    about: New commands, TLVs or feature bits, and questions about the spec.

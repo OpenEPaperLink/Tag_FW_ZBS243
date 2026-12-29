@@ -29,7 +29,8 @@ zbs243_shared/
 
 ## How it is built
 
-The application's Makefile (`tag_fw/Makefile`) pulls the pieces in through `make.mk` files:
+The OEPL1 firmware's Makefile (`tag_fw/Makefile`, see the `oepl1-final` tag) pulled the pieces in through `make.mk`
+files. The OEPL2 firmware (`firmware/Makefile`) lists the SDK sources it compiles itself, with the same flags:
 
 - `soc/zbs243/make.mk` adds `-DSOC_ZBS243 --model-large` and the sources: soc, wdt, sleep, spi, uart, timer, radio, flash, temperature and i2c, plus `cpu/8051/random.c`, `aes.c` and `printf.c`.
 - `cpu/8051/make.mk` adds `-mmcs51 --std-c2x --opt-code-size --peep-file cpu/8051/peep.def --fomit-frame-pointer` and `asmUtil.c`, and selects SDCC.
@@ -48,7 +49,8 @@ The application's Makefile (`tag_fw/Makefile`) pulls the pieces in through `make
 
 ## The SDK is not self-contained
 
-Some shared files depend on the application in `tag_fw/`:
+Some shared files depend on the application (the OEPL1 firmware in `tag_fw/` until the `oepl1-final` tag; the OEPL2
+firmware provides `aes.h` and `settings.h` in `firmware/include/`):
 
 - `eeprom.c` includes `settings.h`;
 - `cpu/8051/aes.c` includes `aes.h`;

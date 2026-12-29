@@ -1,0 +1,49 @@
+#ifndef _STORE_H_
+#define _STORE_H_
+// OEPL2 data in the infopage, 0x200..0x3FF (OEPL2_Protocol spec/02-security.md, docs/memory.md). 0x000..0x1FF (calibration, MAC) is never changed.
+#include <stdbool.h>
+#include <stdint.h>
+
+#define CODE_DATA 15  // random letters (the pairing key comes from these)
+#define CODE_LEN 16   // + one Luhn mod 24 check letter, shown as 4 groups of 4
+extern uint8_t __xdata scratch1k[1024];
+
+struct KeyRec {
+    uint8_t magic[4];  // "OP2K"
+    uint8_t key[16];
+    uint8_t coord[8];
+    uint8_t channel;
+    uint16_t interval;
+    uint16_t epochBase;
+    uint8_t rsv[15];
+};  // 48 bytes
+
+extern struct KeyRec __xdata keyRec;  // valid when storeHaveKey()
+
+// tag settings: survive an unpair (only a reflash with a cleared infopage removes them)
+#define SET_RF_WAKE 0x01
+struct SetRec {
+    uint8_t magic[4];  // "OP2S"
+    uint8_t mac[8];    // MAC override (all FF: use the factory MAC at infopage 0x10)
+    uint8_t flags;     // SET_*
+    uint8_t rsv[19];
+};  // 32 bytes
+extern struct SetRec __xdata setRec;  // always valid after storeLoadSettings() (defaults when absent)
+void storeLoadSettings(void);
+bool storeSaveSettings(void);          // page rewrite
+
+bool storeCheck(void);  /* true when it repaired */                           // at boot: finish/repair an interrupted page rewrite
+bool storeLoad(void);                             // reads the key record; true when paired
+bool storeSaveKey(void);                          // writes keyRec (page rewrite)
+bool storeForget(void);                           // erases key and code records (page rewrite)
+bool storeLoadCode(char __xdata *code);           // CODE_LEN letters
+bool storeSaveCode(const char __xdata *code);
+uint16_t storeBootEpoch(void);                    // counts this boot in the epoch log, returns the new epoch
+#ifdef STORE_TEST
+extern bool storeTestCrash;
+#endif
+#ifdef STORE_TEST
+extern bool storeTestCrash;  // storetest.c: fail the next infopage write, as a power cut would
+#endif
+
+#endif
