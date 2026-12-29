@@ -1,0 +1,13 @@
+# Changelog
+
+Newest first. One line per finding or correction, with the page it went to.
+
+- 2026-12-29: First version, from probing sessions on 27-28 Dec 2026:
+  - memory map, CFGPAGE pages, RAM lost in sleep ([memory-map.md](memory-map.md));
+  - CLKEN map, CLKSPEED, sleep and RF wake ([clocks-power-sleep.md](clocks-power-sleep.md));
+  - DMA engine ([dma.md](dma.md));
+  - radio FIFO via SFR 0xFA and the RNG ([radio.md](radio.md));
+  - event timer and PWM ([timers-pwm.md](timers-pwm.md));
+  - DFE6 battery gauge with a two-chip calibration, and the temperature ADC ([analog.md](analog.md));
+  - status of the AES hunt ([aes.md](aes.md));
+  - pitfalls ([firmware-pitfalls.md](firmware-pitfalls.md)).
