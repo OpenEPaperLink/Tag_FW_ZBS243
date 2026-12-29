@@ -3,6 +3,14 @@
 The OEPL2 tag firmware's versions (`FW_VERSION` in `firmware/net.h`). Each release's notes are its section here.
 For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_ZBS243/tree/oepl1-final).
 
+## 001F
+
+- **Tag counters** (OEPL2_Protocol spec/02): the boot's epoch is read back before it is used, and with none stored
+  the tag sends nothing (it tries again every hour). Every infopage rewrite keeps the epoch, also when a power cut
+  interrupted it. An epoch that is used up (65535 boots) drops the key and the pairing code, and the tag asks to be
+  paired again, instead of wrapping and reusing counters.
+- `storetest` checks the repaired rewrite and the used-up epoch.
+
 ## 001E
 
 - Transient buffers in awake-only RAM (0xE000-0xE2FF), no malloc heap left.

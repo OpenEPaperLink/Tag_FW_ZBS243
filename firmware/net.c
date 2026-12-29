@@ -9,6 +9,7 @@
 #include "oepl-definitions.h"
 #include "tagtype.h"
 #include "timer.h"
+#include "wdt.h"
 
 uint8_t radioRxQueued(void);
 
@@ -96,7 +97,11 @@ static void makeNonce(const uint8_t __xdata *src, uint32_t ctr, uint8_t keyId) {
 
 static uint32_t nextCtr(void) {
     uint32_t ctr = netCtr++;
-    if (!(uint16_t)netCtr) netCtr = (uint32_t)storeBootEpoch() << 16;  // low half wrapped: new epoch
+    if (!(uint16_t)netCtr) {  // low half wrapped: a new epoch, or a reboot (the boot decides what to do)
+        uint16_t e = storeBootEpoch();
+        if (e >= EPOCH_USED_UP) wdtDeviceReset();
+        netCtr = (uint32_t)e << 16;
+    }
     return ctr;
 }
 

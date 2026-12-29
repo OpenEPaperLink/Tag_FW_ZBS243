@@ -82,10 +82,20 @@ static bool macBlank(const uint8_t __xdata *m) {
     return true;
 }
 
+static uint32_t pageEpoch(void);
+
 static bool pageWrite(void) {
     uint8_t __xdata hdr[8], mac[8];
     uint16_t c;
     bool ok;
+    // fold the epoch log into the key's base first: the backup (which keeps 0x000..0x27F, not the log) then holds the
+    // current epoch, so a repaired rewrite can't take the epoch back (OEPL2_Protocol spec/02 "Tag counters")
+    if (magicIs(mPage + IP_KEY, kKeyMagic)) {
+        uint32_t e = pageEpoch();
+        struct KeyRec __xdata *k = (struct KeyRec __xdata *)(mPage + IP_KEY);
+        k->epochBase = e > 0xFFFF ? 0xFFFF : (uint16_t)e;
+        memset(mPage + IP_LOG, 0xFF, LOG_LEN);
+    }
     // guard: never write a page image whose MAC differs from the one in flash (a bad page image would erase the
     // MAC and calibration; this once happened with a firmware whose XRAM was misplaced)
     flashRead(FLASH_INFOPAGE_ADDR + 0x10, mac, 8);
@@ -153,19 +163,20 @@ bool storeLoad(void) {
     return magicIs(keyRec.magic, kKeyMagic);
 }
 
-// current epoch base + log count of the page image in mPage
-static uint16_t pageEpoch(void) {
+// current epoch base + log count of the page image in mPage (32 bits: it must not wrap)
+static uint32_t pageEpoch(void) {
     uint16_t base = magicIs(mPage + IP_KEY, kKeyMagic) ? ((struct KeyRec __xdata *)(mPage + IP_KEY))->epochBase : 0;
-    return base + logCount(mPage + IP_LOG);
+    return (uint32_t)base + logCount(mPage + IP_LOG);
 }
 
 bool storeSaveKey(void) {
     uint8_t i;
-    uint16_t e;
+    uint32_t e;
     for (i = 0; i < 4; i++) keyRec.magic[i] = kKeyMagic[i];
     flashRead(FLASH_INFOPAGE_ADDR, mPage, 1024);
-    e = pageEpoch();  // fold the log into the base: the epoch keeps running
-    if (e > keyRec.epochBase) keyRec.epochBase = e;
+    e = pageEpoch();  // fold the log into the base: the epoch keeps running (a new key may also start low)
+    if (e >= EPOCH_USED_UP) e = 0;  // used up under the old key: the new key starts again
+    if (e > keyRec.epochBase) keyRec.epochBase = (uint16_t)e;
     memcpy(mPage + IP_KEY, &keyRec, sizeof(keyRec));
     memset(mPage + IP_CODE, 0xFF, 32);  // the pairing code is used up
     memset(mPage + IP_LOG, 0xFF, LOG_LEN);
@@ -202,25 +213,29 @@ bool storeSaveCode(const char __xdata *code) {
 
 uint16_t storeBootEpoch(void) {
     uint16_t i;
-    uint8_t __xdata v;
+    uint8_t __xdata v, rb;
+    uint32_t e;
     flashRead(FLASH_INFOPAGE_ADDR, mPage, 1024);
+    if (pageEpoch() >= EPOCH_USED_UP - 1) return EPOCH_USED_UP;  // no new epoch left under this key
     for (i = 0; i < LOG_LEN && mPage[IP_LOG + i] == 0x00; i++);
     if (i == LOG_LEN) {
-        // log full (every 3072 boots): fold it into epochBase with a page rewrite
-        if (magicIs(mPage + IP_KEY, kKeyMagic)) {
-            uint16_t e = pageEpoch();
-            ((struct KeyRec __xdata *)(mPage + IP_KEY))->epochBase = e;
-        }  // unpaired: no key to protect, the epoch may restart
+        // log full (every 3072 boots): a page rewrite folds it into the key's epochBase (pageWrite). Unpaired, the
+        // epoch restarts from 0, so the pairing code's key goes too: the next pairing shows a new code
+        if (!magicIs(mPage + IP_KEY, kKeyMagic)) memset(mPage + IP_CODE, 0xFF, 32);
         memset(mPage + IP_LOG, 0xFF, LOG_LEN);
-        pageWrite();
+        if (!pageWrite()) return EPOCH_FAIL;
         storeLoad();
+        flashRead(FLASH_INFOPAGE_ADDR, mPage, 1024);
         i = 0;
     }
     v = mPage[IP_LOG + i];
     v &= v - 1;  // clear the lowest set bit: one more boot
     flashWrite(FLASH_INFOPAGE_ADDR + IP_LOG + i, &v, 1, false);
+    flashRead(FLASH_INFOPAGE_ADDR + IP_LOG + i, &rb, 1);
+    if (rb != v) return EPOCH_FAIL;  // not stored: this epoch must not be used
     mPage[IP_LOG + i] = v;
-    return pageEpoch();
+    e = pageEpoch();
+    return e >= EPOCH_USED_UP ? EPOCH_USED_UP : (uint16_t)e;
 }
 
 void storeLoadSettings(void) {

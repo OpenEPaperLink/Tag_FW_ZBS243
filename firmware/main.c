@@ -855,6 +855,18 @@ void main(void) {
     rfWakeOn = true;  // test build: RF wake on regardless of the setting
 #endif
     epoch = storeBootEpoch();
+    if (epoch == EPOCH_USED_UP) {  // spec/02 "Tag counters": never wrap, drop the key and pair again
+        pr("epoch used up: forgetting the key\n");
+        storeForget();
+        epoch = storeBootEpoch();
+    }
+    while (epoch >= EPOCH_USED_UP) {  // nothing stored: no counter is safe, so send nothing; retry hourly
+        powerUp(PWR_UART);
+        pr("store: no epoch could be stored, sleeping an hour\n");
+        wdtPet();
+        doSleep(3600000UL);
+        wdtDeviceReset();
+    }
     netCtr = (uint32_t)epoch << 16;
     pr("\nOEPL2 tag fw %04x, epoch %u, mac ", FW_VERSION, epoch);
     prMac(mSelfMac);

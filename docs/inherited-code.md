@@ -44,6 +44,8 @@ This document covers what the OEPL2 firmware takes from the ZBS243 SDK (`zbs243_
 | NFC block write: power cut while the NTAG was still programming | `firmware/nfc.c` | Could wipe block 0, and with it the chip's I2C address (seen on the 88MZ100 port) | fw 001C |
 | NFC feature bits set on every board with the NFC footprint | `firmware/ident.c` | Tags without the chip claimed NFC (writing was gated correctly on the caps) | fw 001D |
 
+| Tag epoch: no read-back of the boot bit, a failed fold ignored, the 16-bit epoch wrapping to 0, the epoch log reset by a repaired rewrite (counters reused) | `firmware/store.c` | Nonce reuse under the tag key after 65535 boots, a failed flash write, or a power cut during an infopage rewrite | fw 001F (OEPL2_Protocol spec/02 "Tag counters") |
+
 ## Looked at, left as they are
 
 - **`sleepForMsec()`'s 32 ticks per ms:** about 2.3 % short on paper. Measured check-ins are 30.8-31.1 s on a 30 s interval, so it doesn't show.

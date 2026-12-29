@@ -40,6 +40,13 @@ void main(void) {
         timerDelay(TIMER_TICKS_PER_SECOND / 10);
         wdtDeviceReset();
     }
+    // the epoch near its end: two more epochs, then "used up" (the main firmware then drops the key at its next boot)
+    if (storeLoad()) {
+        keyRec.epochBase = 0xFFFB;
+        storeSaveKey();
+        pr("near the end: epochs %u %u, then %u (EPOCH_USED_UP = %u)\n", storeBootEpoch(), storeBootEpoch(),
+           storeBootEpoch(), EPOCH_USED_UP);
+    }
     pr("DONE\n");
     while (1) { wdtPet(); timerDelay(TIMER_TICKS_PER_SECOND); }
 }

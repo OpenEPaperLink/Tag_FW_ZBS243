@@ -24,7 +24,7 @@
 #define KEYID_TAG 2  // = Ka, the per (tag, AP) key
 
 #ifndef FW_VERSION
-#define FW_VERSION 0x001E  // override for OTA tests: make EXTRA=-DFW_VERSION=0x0012
+#define FW_VERSION 0x001F  // override for OTA tests: make EXTRA=-DFW_VERSION=0x0012
 #endif
 
 extern uint32_t __xdata netCtr;        // next counter for secured frames we send

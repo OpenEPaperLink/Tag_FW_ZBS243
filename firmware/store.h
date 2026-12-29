@@ -38,7 +38,11 @@ bool storeSaveKey(void);                          // writes keyRec (page rewrite
 bool storeForget(void);                           // erases key and code records (page rewrite)
 bool storeLoadCode(char __xdata *code);           // CODE_LEN letters
 bool storeSaveCode(const char __xdata *code);
-uint16_t storeBootEpoch(void);                    // counts this boot in the epoch log, returns the new epoch
+// counts this boot in the epoch log and returns the new epoch, stored and read back; or EPOCH_USED_UP (no epoch
+// left under this key: drop it) or EPOCH_FAIL (nothing could be stored: send nothing under the key)
+#define EPOCH_USED_UP 0xFFFEu
+#define EPOCH_FAIL 0xFFFFu
+uint16_t storeBootEpoch(void);
 #ifdef STORE_TEST
 extern bool storeTestCrash;
 #endif
