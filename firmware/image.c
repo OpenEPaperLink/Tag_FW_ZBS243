@@ -398,5 +398,7 @@ static bool drawOnce(void) {
 }
 
 void imageDraw(void) {
+    uiPairedPending = false;  // an image replaces the pairing code: no "paired" screen any more
+    uiImagePending = false;
     if (imageId) uiSession(drawOnce);
 }

@@ -22,6 +22,7 @@ extern struct KeyRec __xdata keyRec;  // valid when storeHaveKey()
 
 // tag settings: survive an unpair (only a reflash with a cleared infopage removes them)
 #define SET_RF_WAKE 0x01
+#define SET_SLEPT 0x02  // power-save drew "sleeping" over the screen: redraw it after the restart (main.c)
 struct SetRec {
     uint8_t magic[4];  // "OP2S"
     uint8_t mac[8];    // MAC override (all FF: use the factory MAC at infopage 0x10)

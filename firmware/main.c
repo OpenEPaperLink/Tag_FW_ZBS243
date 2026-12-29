@@ -148,6 +148,10 @@ static void lostAp(void) {
 
 static void powerSave(void) {
     pr("power-save: no network. Sleeping; reboot the tag to continue\n");
+    if (!(setRec.flags & SET_SLEPT)) {  // the way out is a restart: let it know the screen says "sleeping"
+        setRec.flags |= SET_SLEPT;
+        storeSaveSettings();
+    }
     while (1) {
         wdtPet();
         powerUp(PWR_UART);  // doSleep switched it off
@@ -630,6 +634,7 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
                 reboot();
                 break;
             case 3:
+                if (uiPairedPending) uiShowPaired();  // the first answer after pairing: don't restart with the old code on screen
                 reboot();
                 break;
             case 4:  // CHANNEL
@@ -673,7 +678,10 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
                     if (all0 && allF != 0xFF) {
                         xMemCopy8(setRec.mac, netBody + 11);
                         pr("cmd: new MAC, rebooting\n");
-                        if (storeSaveSettings()) reboot();
+                        if (storeSaveSettings()) {
+                            if (uiPairedPending) uiShowPaired();  // as for REBOOT
+                            reboot();
+                        }
                     }
                 }
                 mAckSeq = seq;
@@ -721,7 +729,16 @@ static void runMode(void) {
     imageInit();
     identEepromSize = eepromGetSize();
     powerDown(PWR_EEPROM);
-    if (mFlags & CI_PAIRED) uiShowPaired();
+    // "paired" is drawn after the first check-in that reached the coordinator: after a pairing, and also after a boot
+    // of a paired tag without an image (a power cut before it was drawn left the used code on screen; a firmware
+    // update left "Updating...")
+    if ((mFlags & CI_PAIRED) || !imageId) uiPairedPending = true;
+    if (setRec.flags & SET_SLEPT) {  // back from power-save: its "sleeping" screen must go once we're online
+        setRec.flags &= ~SET_SLEPT;
+        storeSaveSettings();
+        if (imageId) uiImagePending = true;
+        else uiPairedPending = true;
+    }
     while (1) {
         wdtPet();
         powerUp(PWR_UART);
@@ -771,6 +788,8 @@ static void runMode(void) {
         if (checkin()) {
             misses = 0;
             mWithoutAp = 0;
+            if (uiPairedPending) uiShowPaired();  // the coordinator knows now: the code can go
+            if (uiImagePending) imageDraw();      // back from power-save: the stored image instead of "sleeping"
             if (uiOvlNoSig) {  // the AP is back: the image without the icon
                 uiOvlNoSig = false;
                 redrawStatus();

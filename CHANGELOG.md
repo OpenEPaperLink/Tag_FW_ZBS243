@@ -3,6 +3,16 @@
 The OEPL2 tag firmware's versions (`FW_VERSION` in `firmware/net.h`). Each release's notes are its section here.
 For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_ZBS243/tree/oepl1-final).
 
+## 0020
+
+- **Pairing:** the coordinator learns of a pairing from the tag's first check-in, before the screen refreshes (it used
+  to wait for the refresh). The "paired" screen comes after that check-in's answer, or not at all when an image comes
+  first; also before a REBOOT or SET_MAC that comes as the first answer (OEPL2_Protocol spec/04 "Paired").
+- **No stale screens:** a paired tag without an image shows "paired" after its first answered check-in at every boot
+  (a power cut before it was drawn, or a firmware update, left the old screen); back from power-save, the stored image
+  replaces "sleeping".
+- **Release builds carry their release page** as identify TLV 09, so any coordinator finds their updates.
+
 ## 001F
 
 - **Tag counters** (OEPL2_Protocol spec/02): the boot's epoch is read back before it is used, and with none stored

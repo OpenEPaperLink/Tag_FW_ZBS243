@@ -88,7 +88,11 @@ void uiShowCode(const char __xdata *code) {
     uiSession(codeOnce);
 }
 
-void uiShowPaired(void) { uiSession(pairedOnce); }
+bool __xdata uiPairedPending, uiImagePending;
+void uiShowPaired(void) {
+    uiPairedPending = false;
+    uiSession(pairedOnce);
+}
 
 // ---- power-save overlay -------------------------------------------------------------------------------------------
 // "no signal" icon (+ battery icon when low) and "Sleeping. Reboot tag to continue", drawn over the stored image (or
