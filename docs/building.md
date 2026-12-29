@@ -25,7 +25,7 @@ uses to back up the infopage, [memory.md](memory.md)).
 |---|---|
 | `BUILD` | the board (required) |
 | `ACCENT=yellow` | the 4.2" UC with yellow instead of red |
-| `OTA_URL='"https://…/manifest.json"'` | identify TLV 09: where the coordinator should look for this build's updates (for your own releases) |
+| `OTA_URL='"https://…"'` | identify TLV 09: where a coordinator should look for this build's updates. `release.sh` sets it to the repository's release page (on GitHub Actions the repository it runs in, so a fork's releases point to the fork; `OTA_URL=none ./release.sh` leaves it out) |
 | `EXTRA=-DFW_VERSION=0x0012` | another version number, to test updates |
 | `ORIG_EPD=1` | the SDK's original panel driver instead of the fixed copy (for comparisons) |
 | `APP=<name>` | a test program instead of the firmware: `bringup`, `flashtest`, `storetest`, `ipdump`, `ccatest` (see each file's first lines) |

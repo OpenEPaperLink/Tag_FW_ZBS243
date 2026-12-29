@@ -12,7 +12,7 @@
 #include "tagtype.h"
 #include "timer.h"
 
-// TLV 09 (OTA URL) only when a build sets one: make OTA_URL='"https://..."'. No release page yet, so none by default.
+// TLV 09 (OTA URL) only when a build sets one: make OTA_URL='"https://..."' (release.sh sets the release page).
 
 #define PART_DATA 80
 
