@@ -93,7 +93,11 @@ static __xdata __at(0xDFE6) volatile uint8_t BATT_CMP;
 
 // ---- memory lost in sleep --------------------------------------------------------------------------------------
 // Every sleep copies registers 0xDD00-0xDFFF to XRAM 0xE000-0xE2FF: link XRAM from 0xE300 (--xram-loc 0xe300).
+// While awake the region is ordinary RAM: usable for buffers that are dead by the next sleepForMsec() (EPD busy
+// sleeps included), placed there explicitly.
 #define XRAM_SLEEP_SAFE_START 0xE300u
+#define XRAM_AWAKE_ONLY_START 0xE000u
+#define XRAM_AWAKE_ONLY_SIZE  0x0300u
 
 // ---- never write blindly ---------------------------------------------------------------------------------------
 // DFF3 = sleep timer settings and DFF4 = radio power control: writing them can put the chip to sleep (looks like a

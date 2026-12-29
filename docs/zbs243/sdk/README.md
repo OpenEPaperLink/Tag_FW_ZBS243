@@ -36,7 +36,7 @@ The application's Makefile (`tag_fw/Makefile`) pulls the pieces in through `make
 - `board/make.mk` only holds comments. The code is limited to 0xFC00 bytes, because the last flash page is where the self-updater runs ([board-epd.md](board-epd.md)).
 - The application adds `-D<BUILD>` (a board from `board/tagtype.h`), `--xram-loc 0xe300 --xram-size 0x1D00`, and compiles `board/tagtype.c`. That file `#include`s `boardcommon.c` and the right EPD driver `.c` as one translation unit.
 
-`--xram-loc 0xe300` is required: the chip overwrites XRAM 0xE000-0xE2FF during every sleep (see [memory-map.md](../memory-map.md)).
+`--xram-loc 0xe300` is required: the chip overwrites XRAM 0xE000-0xE2FF during every sleep, so the linker must not place variables there. The region is still usable while awake, for buffers placed there explicitly that are dead by the next sleep (see [memory-map.md](../memory-map.md)).
 
 ## Conventions you will meet
 

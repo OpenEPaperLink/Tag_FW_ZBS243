@@ -6,7 +6,7 @@
 |---|---|
 | 0x0000-0xDEFF | open bus: reads 0x5E on both CFGPAGEs **[measured]** |
 | 0xDF00-0xDFFF | the only MMIO: radio, sleep timer, power and analog registers. The same on CFGPAGE 0 and 4: no overlay bank found **[measured]** |
-| 0xE000-0xFFFF | 8 KB RAM. **0xE000-0xE2FF is overwritten in every sleep**, see below |
+| 0xE000-0xFFFF | 8 KB RAM. **0xE000-0xE2FF is overwritten in every sleep** (but is ordinary RAM while awake), see below |
 
 Inside 0xDF00-0xDFFF, two blocks behave like SRAM: they power up as 0xFF and are fully read/write, yet no known firmware touches them **[measured]**:
 
@@ -25,7 +25,11 @@ They are discussed in [aes.md](aes.md).
 
 The rest of the RAM is kept.
 
-OEPL already links its XRAM from 0xE300 (`--xram-loc 0xe300`), so this is harmless as long as nothing is placed below that. Firmware that puts variables, buffers or a heap in 0xE000-0xE2FF loses them on every sleep. This explains the long-known "a region of XMEM gets overwritten during a sleep/wake cycle". Whether the chip also restores the registers from that copy on wake has not been tested.
+This explains the long-known "a region of XMEM gets overwritten during a sleep/wake cycle". Whether the chip also restores the registers from that copy on wake has not been tested.
+
+**While awake it is ordinary RAM.** Only contents that must survive a sleep are lost there. That makes it a good place for 768 bytes of buffers that are only live between two sleeps: a decoder's state, a frame being built, a scratch buffer. "A sleep" means every `sleepForMsec()` call, including the short ones some EPD drivers make while waiting for a refresh to finish. A buffer must not be live across those either.
+
+OEPL links its XRAM from 0xE300 (`--xram-loc 0xe300`), so the linker never puts variables there. Transient buffers can be placed there explicitly, for example with `__xdata __at (0xE000)`.
 
 ## The two SFR pages (CFGPAGE, 0xFF)
 

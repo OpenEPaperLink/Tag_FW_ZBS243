@@ -8,9 +8,11 @@ Things that hang, wedge or silently corrupt a ZBS243 tag. Each one cost real deb
 - **TRIGGER 0x08** starts a flash operation with whatever the flash DMA registers hold.
 - **TX DMA (TRIGGER 0x02) with the radio up** and arbitrary register contents has reset the tag.
 
-## Don't keep data in 0xE000-0xE2FF
+## Nothing that must survive a sleep in 0xE000-0xE2FF
 
-The chip copies its registers 0xDD00-0xDFFF into 0xE000-0xE2FF in every sleep ([memory-map.md](memory-map.md)). Link XRAM from 0xE300 (`--xram-loc 0xe300`), as OEPL does. Code that moves buffers or variables down there works until the first sleep.
+The chip copies its registers 0xDD00-0xDFFF into 0xE000-0xE2FF in every sleep ([memory-map.md](memory-map.md)). Link XRAM from 0xE300 (`--xram-loc 0xe300`), as OEPL does, so variables never land there.
+
+The region is still usable while awake: put buffers there whose contents are dead by the next sleep. Count the EPD drivers' busy-wait sleeps during a refresh as sleeps. A variable that has to keep its value from one wake to the next works there only until the first sleep.
 
 ## The UART is off after waking: bound your TX waits
 
