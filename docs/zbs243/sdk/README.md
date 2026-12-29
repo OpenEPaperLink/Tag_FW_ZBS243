@@ -72,7 +72,7 @@ Each one is described on its page.
 | `flash*()` | switch the CPU to CLKSPEED 0x21 (/4) for the operation, interrupts off; no access may cross a 1 KB page |
 | EPD `drawWithSleep()` / `epdBusySleep()` | timeouts given in timer ticks to a function that takes milliseconds: a "50 s" limit is about 18.5 h, "2 s" is 44 min, "120 s" is 44 h **[code]** |
 | `epdGetBattery()` | wakes the panel; only resolves 2.15-2.55 V (2600 above that) |
-| UC drivers `loadRawBitmap()` | `if (!size--) break;` sends one byte too many: read past the bitmap, written into the row below **[verified]** ([board-epd.md](board-epd.md)) |
+| UC drivers `loadRawBitmap()` | `if (!size--) break;` sends one byte too many: read past the bitmap, written into the row below **[code]** ([board-epd.md](board-epd.md)) |
 | `uc-var-27.c` `clearScreen()` | sends height × width / 2 bytes per plane on a 1-bpp panel: 4× the bytes |
 | `ssd-var.c` `selectLUT()` | uses its `malloc(150)` without a NULL check |
 | `eepromInit()` | leaks its 320-byte buffer on some failure paths; unknown non-SFDP chips are rejected unless `DEBUGEEPROM` **[code]** |
