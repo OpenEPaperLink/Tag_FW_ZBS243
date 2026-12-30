@@ -42,9 +42,9 @@ OEPL_SRCS = $(EPD_ORIG) soc/zbs243/soc.c soc/zbs243/wdt.c soc/zbs243/sleep.c soc
             soc/zbs243/timer.c soc/zbs243/flash.c soc/zbs243/temperature.c \
             cpu/8051/aes.c cpu/8051/printf.c cpu/8051/asmUtil.c cpu/8051/cpu.c cpu/8051/random.c
 ifeq ($(APP),main)
-LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c main.c radio.c ccm8.c power.c store.c net.c ui.c entropy.c image.c ident.c ota.c epdtiming.c battprobe.c battery.c nfc.c text.c screens.c stubs.c g5dec.c $(EPD_SRC)
+LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c crumb.c main.c radio.c ccm8.c power.c store.c net.c ui.c entropy.c image.c ident.c ota.c epdtiming.c battprobe.c battery.c nfc.c text.c screens.c stubs.c g5dec.c $(EPD_SRC)
 else
-LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c $(APP).c radio.c ccm8.c power.c store.c entropy.c stubs.c $(EPD_SRC)
+LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c crumb.c $(APP).c radio.c ccm8.c power.c store.c entropy.c stubs.c $(EPD_SRC)
 endif
 
 LOCAL_OBJS = $(patsubst %.c,$(OUT)/%.rel,$(LOCAL_SRCS))

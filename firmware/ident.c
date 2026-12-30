@@ -1,5 +1,6 @@
 #include "ident.h"
 #include "mem.h"
+#include "crumb.h"
 #include "nfc.h"
 
 #include "asmUtil.h"
@@ -82,7 +83,7 @@ static void build(void) {
     // features: bit1 NFC, bit4 temperature, bit5 battery sense, bit6 REDRAW, bit7 NFC writing. Every M2 board has the
     // NFC footprint (NFC_TYPE), but only some carry the chip: the NFC bits follow the chip found at boot
     tlvStart(0x0A, 2);
-    put16((1 << 4) | (1 << 5) | (1 << 6) | (nfcAddr ? (1 << 1) | (1 << 7) : 0));
+    put16((1 << 4) | (1 << 5) | (1 << 6) | (1 << 9) | (nfcAddr ? (1 << 1) | (1 << 7) : 0));  // 9: STORAGE
     putStr(0x0B, HW_STRING);
     // G5: most colour changes one line may have (the decoder stops at G5_MAX_LINE_FLIPS stored flips; 2 of margin
     // for the end-of-line codes). The coordinator sends busier images raw
@@ -103,38 +104,59 @@ static void build(void) {
     }
 }
 
+// Sending: round 1 sends every part; each later round sends the parts the AP's ASSOC_ACK did not list, plus the last
+// part when no ASSOC_ACK came (the AP answers only after the last part, or when a part completes its set).
+// Any ASSOC_ACK echoing a counter of this identify counts, and the masks add up. The AP keeps a set it could not
+// complete: when the first part of an identify was lost, the next round's first part completes that set and the AP
+// acknowledges it with that part's counter, while the last part, resent with it, started a new set that the AP
+// reports as incomplete. A tag that took only the echo of its last part (fw <= 0021) never saw its identify
+// acknowledged, sent it again at every check-in, and the AP kept starting a new set: the identify loop.
 bool identSend(void) {
     static uint8_t __xdata body[2 + PART_DATA];
     static uint8_t __xdata total, round, i, have, all;
-    static uint32_t __xdata ctr, start;
+    static bool __xdata acked;
+    static uint32_t __xdata ctr, first, echo, start;
     have = 0;
+    acked = false;
+    CRUMB(0x60);
     build();
     total = (mLen + PART_DATA - 1) / PART_DATA;
     all = (1 << total) - 1;
     powerUp(PWR_RADIO);
     radioRxEnable(true, true);
+    first = netCtr;  // every part of this identify carries a counter from here on
     for (round = 0; round < 3 && have != all; round++) {
-        ctr = 0;
         for (i = 0; i < total; i++) {
             uint8_t n = i == total - 1 ? mLen - i * PART_DATA : PART_DATA;
-            if ((have & (1 << i)) && i != total - 1) continue;  // the last part always goes: it asks for the ACK
+            if ((have & (1 << i)) && (acked || i != total - 1)) continue;
+#ifdef IDENT_DROP0  // test build: the first part of every identify "lost" in its first round
+            if (!round && !i) continue;
+#endif
             body[0] = i;
             body[1] = total;
             xMemCopyShort(body + 2, awake.identBlob + i * PART_DATA, n);
             ctr = netSeal(MSG_ASSOC, netAp, netKa, KEYID_TAG, body, 2 + n);
             netSendSealed();
         }
+        CRUMB(0x61);
+        acked = false;
         start = timerGet();
         while (!elapsed(start, 40)) {
             if (netReceive(2) != MSG_ASSOC_ACK) continue;
-            if (netOpen(netKa, KEYID_TAG) && netBodyLen >= 5 && rd32(netBody) == ctr) {
-                have = netBody[4];
-                break;
-            }
+            CRUMB(0x62);
+            if (!netOpen(netKa, KEYID_TAG) || netBodyLen < 5) continue;
+            echo = rd32(netBody);
+            if (echo < first || echo > ctr) continue;  // not about this identify
+            have |= netBody[4];
+            acked = true;
+            if (have == all) break;
         }
     }
     powerDown(PWR_RADIO);
+    CRUMB_ARG(have);
+    CRUMB(0x63);
     pr("ident: %u bytes", mLen);
-    pr(have == all ? ", acknowledged\n" : ", NOT acknowledged\n");
+    pr(have == all ? ", acknowledged" : ", NOT acknowledged");
+    pr(" in %u rounds\n", round);
     return have == all;
 }

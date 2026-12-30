@@ -3,7 +3,9 @@
 
 #include "asmUtil.h"
 #include "cpu.h"
+#include "crumb.h"
 #include "eeprom.h"
+#include "nfc.h"
 #include "printf.h"
 #include "radio.h"
 #include "sleep.h"
@@ -90,6 +92,8 @@ static void configEEPROM(bool setup) {
 
 bool __xdata epdOk;  // the last epdSetup() got answers from the panel
 
+void wdtKick(void) { wdt30s(); }
+
 void powerUp(uint8_t parts) {
     if (parts & PWR_BASE) {
         clockingAndIntsInit();
@@ -113,6 +117,7 @@ void powerUp(uint8_t parts) {
         radioRxFilterCfg(mSelfMac, 0x10000, OEPL2_PAN);
         radioSetTxPower(10);
         radioSetChannel(radioChannel);
+        CRUMB(0x43);
     }
 }
 
@@ -260,10 +265,16 @@ void doSleep(uint32_t ms) {
     uartActive = false;
     eepromActive = false;
     if (rfWakeOn) RADIO_RadioPowerCtl &= 0xFB;  // OEPL's RF wake: exactly what powermgt.c doSleep() does
+    if (nfcAddr) {  // NFC boards: the field-detect line high-Z (an input, no pull): driven, it could feed the NFC chip
+        P1DIR |= (1 << 3);
+        P1PULL &= ~(1 << 3);
+    }
 #ifdef RFWAKE_DEBUG
     ramBefore();
 #endif
+    CRUMB(0x40);
     sleepForMsec(ms);
+    CRUMB(0x41);
 #ifdef RFWAKE_DEBUG
     ramAfter();
 #endif

@@ -100,11 +100,11 @@ static bool pageWrite(void) {
     // MAC and calibration; this once happened with a firmware whose XRAM was misplaced)
     flashRead(FLASH_INFOPAGE_ADDR + 0x10, mac, 8);
     if (macBlank(mPage + 0x10)) {  // a real tag always has a MAC: a blank one means a bad read, never write it back
-        pr("store: page image has no MAC, refusing to rewrite\n");
+        pr("store: page has no MAC, not rewritten\n");
         return false;
     }
     if (!macBlank(mac) && memcmp(mac, mPage + 0x10, 8)) {
-        pr("store: page image does not match the flash MAC, refusing to rewrite\n");
+        pr("store: page MAC mismatch, not rewritten\n");
         return false;
     }
     c = crc16(mPage, KEEP_LEN);
@@ -150,7 +150,7 @@ bool storeCheck(void) {
         return false;
     }
     if (!same) {
-        pr("store: interrupted infopage rewrite, restoring from backup\n");
+        pr("store: interrupted rewrite, restoring\n");
         memset(mPage + KEEP_LEN, 0xFF, 1024 - KEEP_LEN);
         if (!infopageWrite()) return false;  // keep the backup for the next attempt
     }

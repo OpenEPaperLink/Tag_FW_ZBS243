@@ -2,6 +2,7 @@
 
 #include "asmUtil.h"
 #include "ccm8.h"
+#include "crumb.h"
 #include "power.h"
 #include "printf.h"
 #include "radio.h"
@@ -99,6 +100,7 @@ static uint32_t nextCtr(void) {
     uint32_t ctr = netCtr++;
     if (!(uint16_t)netCtr) {  // low half wrapped: a new epoch, or a reboot (the boot decides what to do)
         uint16_t e = storeBootEpoch();
+        CRUMB(0xF2);
         if (e >= EPOCH_USED_UP) wdtDeviceReset();
         netCtr = (uint32_t)e << 16;
     }
@@ -157,12 +159,16 @@ static uint8_t check(const uint8_t __xdata *f, uint8_t len) {
     return 21;
 }
 
+// The queue readers below always release what they took: a reader that returned without releasing left the entry at
+// the head, and the drain loops (while (netQueued()) ...) then spun until the watchdog. Only an empty queue returns
+// nothing taken; an entry with a length the RX interrupt never stores is dropped like a frame for someone else.
 uint8_t netTakeQueued(void) {
     const uint8_t __xdata *f;
-    int8_t len = radioRxDequeuePktGet((const void __xdata * __xdata *)&f, &netLqi, &netRssi);
+    int8_t len;
     uint8_t off;
-    if (len <= 0) return 0;
-    off = check(f, len);
+    if (!radioRxQueued()) return 0;
+    len = radioRxDequeuePktGet((const void __xdata * __xdata *)&f, &netLqi, &netRssi);
+    off = len > 0 ? check(f, len) : 0;
     if (!off) {
         radioRxDequeuedPktRelease();
         return 0xFF;  // something, but not for us
@@ -173,6 +179,7 @@ uint8_t netTakeQueued(void) {
     xMemCopy8(netSrc, mRx + 13);
     netType = mRx[off];
     if (netType < 0x40) {
+        if (len - off - 1 > sizeof(netBody)) return 0xFF;  // a plain frame longer than any we use
         netBodyLen = len - off - 1;
         xMemCopyShort(netBody, mRx + off + 1, netBodyLen);
     }
@@ -208,9 +215,10 @@ uint8_t netQueued(void) { return radioRxQueued(); }
 bool netOpenQueued(const uint8_t __xdata *key, uint8_t keyId) {
     uint8_t __xdata *f;
     bool ok = false;
-    int8_t len = radioRxDequeuePktGet((const void __xdata * __xdata *)&f, &netLqi, &netRssi);
-    if (len <= 0) return false;
-    if (check(f, len) && f[21] >= 0x40) {
+    int8_t len;
+    if (!radioRxQueued()) return false;
+    len = radioRxDequeuePktGet((const void __xdata * __xdata *)&f, &netLqi, &netRssi);
+    if (len > 0 && check(f, len) && f[21] >= 0x40) {
         netType = f[21];
         xMemCopy8(netSrc, f + 13);
         ok = openFrame(f, len, key, keyId);
@@ -242,13 +250,16 @@ bool elapsed(uint32_t start, uint16_t ms) { return timerGet() - start >= (uint32
 uint8_t netNextQueued(const uint8_t __xdata *key, uint8_t keyId) {
     uint8_t __xdata *f;
     uint8_t type = 0;
-    int8_t len = radioRxDequeuePktGet((const void __xdata * __xdata *)&f, &netLqi, &netRssi);
-    if (len <= 0) return 0;
-    if (check(f, len)) {
+    int8_t len;
+    if (!radioRxQueued()) return 0;
+    len = radioRxDequeuePktGet((const void __xdata * __xdata *)&f, &netLqi, &netRssi);
+    if (len > 0 && check(f, len)) {
         type = f[21];
         xMemCopy8(netSrc, f + 13);
         if (type >= 0x40) {
             if (!openFrame(f, len, key, keyId)) type = 0;
+        } else if (len - 22 > sizeof(netBody)) {
+            type = 0;  // a plain frame longer than any we use: it would overrun netBody
         } else {
             netBodyLen = len - 22;
             xMemCopyShort(netBody, f + 22, netBodyLen);

@@ -9,6 +9,7 @@
 #include "battery.h"
 #include "boardcommon.h"
 #include "ccm8.h"
+#include "crumb.h"
 #include "cpu.h"
 #include "eeprom.h"
 #include "entropy.h"
@@ -77,6 +78,7 @@ static uint8_t __xdata mCheckins;
 #define BATT_PERIOD (4UL * 3600)    // battery + temperature: at boot (and so at the first join), then every 4 h
 #endif
 static uint32_t __xdata mSinceBatt = BATT_PERIOD;
+static bool __xdata mStorage;          // STORAGE received: confirming it, no other command
 static uint8_t __xdata mSoon;         // seconds until the next check-in, overriding the interval once (0: none)
 
 // CHECKIN: send only what the AP has not had yet. Events set a P_ bit; the values that change on their own are
@@ -109,9 +111,9 @@ static void batteryGuard(void) {
     uint16_t mv;
     while ((mv = battGaugeMv()) < BATT_CRITICAL_MV) {
         powerUp(PWR_UART);
-        pr("battery %u mV: too low, sleeping an hour\n", mv);
+        pr("battery %u mV: low, sleep 1 h\n", mv);
         mResetReason = 3;
-        wdtPet();
+        wdtKick();
         doSleep(3600000UL);
     }
     mBattery = mv;
@@ -140,20 +142,20 @@ static void redrawStatus(void) {  // the stored image again, with the current ov
 
 static void lostAp(void) {
     if (!uiOvlNoSig && mWithoutAp > NOSIG_S) {
-        pr("no AP for %lu s: showing the no-signal icon\n", mWithoutAp);
+        pr("no AP for %lu s: no-signal icon\n", mWithoutAp);
         uiOvlNoSig = true;
         redrawStatus();
     }
 }
 
 static void powerSave(void) {
-    pr("power-save: no network. Sleeping; reboot the tag to continue\n");
+    pr("ps: no network, sleeping (reboot to continue)\n");
     if (!(setRec.flags & SET_SLEPT)) {  // the way out is a restart: let it know the screen says "sleeping"
         setRec.flags |= SET_SLEPT;
         storeSaveSettings();
     }
     while (1) {
-        wdtPet();
+        wdtKick();
         powerUp(PWR_UART);  // doSleep switched it off
         pr("ps: refresh %u", uiSleepWeek);
         mBattery = battGaugeMv();
@@ -162,7 +164,7 @@ static void powerSave(void) {
         uiOvlNoSig = true;
         uiEpdRetry();  // one display session per week, even after earlier display trouble
         uiShowSleeping();  // white screen with the text and icons: the last image is gone
-        pr("ps: drawn (fault %02x), sleeping\n", uiEpdLastFault);
+        pr("ps: drawn (%02x)\n", uiEpdLastFault);
         uiSleepWeek++;
         doSleep(PS_PERIOD_MS);
     }
@@ -187,6 +189,7 @@ static void prMac(const uint8_t __xdata *m) {
 
 static void reboot(void) {
     pr("rebooting\n");
+    CRUMB(0xF0);
     timerDelay(TIMER_TICKS_PER_SECOND / 10);
     wdtDeviceReset();
 }
@@ -225,7 +228,7 @@ static void deriveKp(void) {
         aesSetKey(mKp);
         aesEnc(x);
         for (j = 0; j < 16; j++) mKp[j] ^= x[j];
-        if (!(r & 127)) wdtPet();
+        if (!(r & 127)) wdtKick();
     }
 }
 
@@ -237,13 +240,13 @@ static uint8_t joinAttempt(void) {
     while (!elapsed(start, 30)) {
         t = netReceive(5);
         if (t == MSG_JOIN_WAIT) {
-            pr("join: coordinator on ch %d is waiting for the code\n", netChannel);
+            pr("join: ch %d waits for the code\n", netChannel);
             return 1;
         }
         if (t == MSG_JOIN_ACCEPT) {
             if (!netOpen(mKp, KEYID_PAIR) || netBodyLen < 28) {
                 netJoinRejects++;
-                pr("join: accept with a bad MIC (wrong code entered?)\n");
+                pr("join: bad MIC (wrong code?)\n");
                 return 1;
             }
             memset(&keyRec, 0, sizeof(keyRec));
@@ -253,10 +256,10 @@ static uint8_t joinAttempt(void) {
             keyRec.interval = rd16(netBody + 25);
             keyRec.epochBase = 0;
             if (!storeSaveKey()) {
-                pr("join: storing the key failed\n");
+                pr("join: key not stored\n");
                 return 1;
             }
-            pr("join: PAIRED, channel %d interval %u\n", keyRec.channel, keyRec.interval);
+            pr("join: PAIRED, ch %d, %u s\n", keyRec.channel, keyRec.interval);
             return 2;
         }
     }
@@ -280,7 +283,7 @@ static void pairingMode(void) {
     deriveKp();
     uiShowCode(mCode);
     while (1) {
-        wdtPet();
+        wdtKick();
         powerUp(PWR_UART | PWR_RADIO);
         radioRxEnable(true, true);
         r = 0;
@@ -350,15 +353,20 @@ static void scanChannel(uint8_t ch) {
     uint8_t __xdata ka[16];
     uint32_t ctr, t;
     selectChannel(ch);
+    CRUMB(0x30);
     powerUp(PWR_RADIO);
     radioRxEnable(true, true);
     ctr = netSendDiscover();
     t = timerGet();
     while (!elapsed(t, 60) && netQueued() < 8);
     powerDown(PWR_RADIO);
+    CRUMB_ARG(netQueued());
+    CRUMB(0x32);
     while (netQueued()) {
         int8_t score;
+        CRUMB(0x33);
         if (netTakeQueued() != MSG_AP_HERE) continue;
+        CRUMB(0x34);
         deriveKa(netSrc, ka);
         if (!netOpen(ka, KEYID_TAG) || netBodyLen < 7 || rd32(netBody) != ctr) continue;
         score = (int8_t)netBody[5] < netRssi ? (int8_t)netBody[5] : netRssi;
@@ -423,7 +431,7 @@ static void doFirmware(uint16_t seq) {
     mAckSeq = seq;  // done either way: never fetch the same image in a loop
     if (r == OTA_OK && (mBattery = battGaugeMv()) < OTA_MIN_MV) {
         // the self-updater rewrites the whole flash with nothing to fall back on: a brown-out halfway needs a programmer
-        pr("ota: battery %u mV, below %u: not applying\n", mBattery, OTA_MIN_MV);
+        pr("ota: %u mV < %u: not applied\n", mBattery, OTA_MIN_MV);
         r = OTA_BAD;
     }
     if (r == OTA_OK) {
@@ -577,12 +585,14 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
         uint32_t ctr, start;
         uint16_t seq;
         uint8_t cmd;
+        CRUMB(0x10 + attempt);
         bodyLen = buildBody(body);
         ctr = netSeal(MSG_CHECKIN, netAp, netKa, KEYID_TAG, body, bodyLen);  // crypto with the radio still off
         ccmS0Tail(tok);
         powerUp(PWR_RADIO);
         radioRxEnable(true, true);
         netSendSealed();
+        CRUMB(0x15);
         start = timerGet();
         got = 0;
         while (!elapsed(start, REPLY_WINDOW_MS)) {
@@ -598,7 +608,10 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
         }
         mReplyTicks = timerGet() - start;
         powerDown(PWR_RADIO);  // radio off before the (slow) decryption
+        CRUMB_ARG(got);
+        CRUMB(0x16);
         if (!got) {
+            CRUMB_DO(crumbMiss());
             pr("ci: no reply (ctr %lx)\n", ctr);
             continue;
         }
@@ -614,6 +627,7 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
             pr("ci: reply did not verify\n");
             continue;
         }
+        CRUMB(0x18);
         mFlags = 0;
         mInterval = rd16(netBody + 4);
         if (mInterval < 5) mInterval = 5;
@@ -624,6 +638,8 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
         mApRssi = netBody[8];
         cmd = netBody[10];
         if (cmd != 1 && seq && seq == mAckSeq) cmd = 0;  // a one-shot command we already carried out
+        if (mStorage) cmd = 0;  // storage mode is confirming: nothing else any more
+        CRUMB(0x20 + (cmd & 0x0F));
         switch (cmd) {
             case 1:  // IMAGE
                 if (netBodyLen >= 21) doImage();
@@ -653,7 +669,7 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
                     keyRec.channel = netBody[19];
                     selectChannel(keyRec.channel);
                     mIdentPending = true;
-                    pr("cmd: moving to another AP\n");
+                    pr("cmd: use AP\n");
                 }
                 mAckSeq = seq;
                 mSoon = 5;
@@ -701,6 +717,10 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
                 mAckSeq = seq;
                 mSoon = 5;
                 break;
+            case 13:  // STORAGE: does not return
+                mAckSeq = seq;
+                storageMode();
+                break;
             case 10:  // REDRAW(icons): the stored image again; icons bit0 no-signal, bit1 low battery, drawn in
                       // addition to the ones the tag shows anyway. 0: as normal (also clears a test redraw)
                 if (netBodyLen >= 12) {
@@ -721,6 +741,35 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
     return 0;
 }
 
+// STORAGE (OEPL2_Protocol spec/06 "Storage mode"): confirm, forget the pairing, two clearing refreshes to white, then
+// sleep until the battery comes out. A tag being stored without a battery keeps a blank screen (no burn-in).
+static uint8_t checkin(void);
+static void storageMode(void) {
+    uint8_t i;
+    pr("cmd: storage mode\n");
+    mSoon = 0;
+    mStorage = true;
+    for (i = 0; i < 3; i++) {  // the acknowledgement first: with the key gone we can no longer send it
+        if (checkin()) break;  // (the AP may hand us STORAGE again: same cmdSeq, skipped as done)
+        wdtKick();
+        doSleep(1000);
+    }
+    pr("storage: unpairing\n");
+    storeForget();
+    imageForget();
+    rfWakeOn = false;
+    uiEpdRetry();
+    for (i = 0; i < 2; i++) {  // the ZBS243 drivers have one refresh: the full one
+        wdtKick();
+        uiShowBlank();
+    }
+    pr("storage: blank, off until power-off\n");
+    while (1) {  // radio off, no wake source but the sleep timer: wake, pet, sleep again
+        wdtKick();
+        doSleep(0);  // sleepForMsec(0) = the longest it has (0xFFFFFFFF ms, ~49 days)
+    }
+}
+
 static void runMode(void) {
     uint8_t misses = 0, noAp = 0;
     selectChannel(keyRec.channel);
@@ -733,14 +782,17 @@ static void runMode(void) {
     // of a paired tag without an image (a power cut before it was drawn left the used code on screen; a firmware
     // update left "Updating...")
     if ((mFlags & CI_PAIRED) || !imageId) uiPairedPending = true;
-    if (setRec.flags & SET_SLEPT) {  // back from power-save: its "sleeping" screen must go once we're online
+    // a restart forgets what was drawn over the image (the no-signal and battery icons, power-save's "sleeping"):
+    // redraw the stored image once the coordinator has the first check-in (one refresh per boot)
+    else uiImagePending = true;
+    if (setRec.flags & SET_SLEPT) {  // kept for tags coming from 0020: the flag is cleared, the redraw is above
         setRec.flags &= ~SET_SLEPT;
         storeSaveSettings();
-        if (imageId) uiImagePending = true;
-        else uiPairedPending = true;
     }
     while (1) {
-        wdtPet();
+        wdtKick();
+        CRUMB(0x01);
+        CRUMB_DO(crumbLoop());
         powerUp(PWR_UART);
 #ifdef RFWAKE_DEBUG
         pr("rfdbg loop: wake %02x\n", wakeReason);
@@ -751,7 +803,10 @@ static void runMode(void) {
 #endif
         if (!mHaveAp || mSinceScan >= SCAN_PERIOD) {
             bool had = mHaveAp;
+            CRUMB(0x02);
+            CRUMB_DO(crumbScan());
             mHaveAp = scan() || had;
+            CRUMB(0x03);
             mSinceScan = 0;
             if (!mHaveAp) {
                 // no AP of our network anywhere: back off (1, 5, then 10 minutes)
@@ -769,6 +824,7 @@ static void runMode(void) {
         }
         if (mSinceBatt >= BATT_PERIOD) {  // SoC gauge, radio off
             mSinceBatt = 0;
+            CRUMB(0x04);
             mBattery = battGaugeMv();
             if (mBattery < BATT_CRITICAL_MV) {
                 batteryGuard();  // returns once the battery has recovered
@@ -784,18 +840,28 @@ static void runMode(void) {
                 redrawStatus();
             }
         }
-        if (mIdentPending && identSend()) mIdentPending = false;
+        if (mIdentPending) {
+            CRUMB(0x07);
+            if (identSend()) mIdentPending = false;
+        }
         if (checkin()) {
+            CRUMB(0x08);
             misses = 0;
             mWithoutAp = 0;
             if (uiPairedPending) uiShowPaired();  // the coordinator knows now: the code can go
-            if (uiImagePending) imageDraw();      // back from power-save: the stored image instead of "sleeping"
+            if (uiImagePending) {
+                CRUMB(0x09);
+                imageDraw();
+            }      // back from power-save: the stored image instead of "sleeping"
             if (uiOvlNoSig) {  // the AP is back: the image without the icon
                 uiOvlNoSig = false;
                 redrawStatus();
             }
             // firmware arrived during this check-in's command: report it with the next (immediate) check-in, then apply
-            if (mOtaPending == 2) otaApply();  // does not return
+            if (mOtaPending == 2) {
+                CRUMB(0xF4);
+                otaApply();
+            }  // does not return
             if (mOtaPending) mOtaPending = 2;
             if (!mInterval) continue;  // an image arrived / we moved: check in again now
         } else if (++misses >= 3) {
@@ -815,13 +881,16 @@ static void runMode(void) {
                 mWithoutAp += s;
                 lostAp();
             }
+            CRUMB(0x0B);
+            CRUMB_DO(crumbSlept(s));
             doSleep((uint32_t)s * 1000UL);
+            CRUMB(0x0C);
         }
         mLastWake = wakeCode(wakeReason);
         if (mLastWake) mPend |= P_WAKE;
         if (mLastWake) {  // woken by something else than the timer (RF wake): check in 5 s later
             powerUp(PWR_UART);  // doSleep() left it off: printing without it hung the tag (watchdog reset)
-            pr("wake: reason %02x, checking in in 5 s\n", wakeReason);
+            pr("wake %02x: check-in in 5 s\n", wakeReason);
             doSleep(5000UL);
         }
     }
@@ -843,12 +912,17 @@ void main(void) {
             timerDelay(TIMER_TICKS_PER_MS * 100);
         }
         if (blank == 0xFF) {  // never run (or touch the infopage) without our identity
-            pr("\nOEPL2: MAC reads blank, rebooting in 10 s\n");
+            pr("\nMAC blank, reboot in 10 s\n");
+            CRUMB(0xF3);
             doSleep(10000UL);
             wdtDeviceReset();
         }
     }
     mResetReason = (RESET & 0x01) ? 1 : 0;
+#ifdef CRUMBS
+    pr("\nboot: reset reason %u\n", mResetReason);
+    crumbBoot();
+#endif
 #ifdef RFWAKE_DEBUG
     pr("rfdbg boot: RESET %02x, wake reason %02x\n", RESET, RADIO_Wake_Reason);
 #endif
@@ -875,15 +949,16 @@ void main(void) {
 #endif
     epoch = storeBootEpoch();
     if (epoch == EPOCH_USED_UP) {  // spec/02 "Tag counters": never wrap, drop the key and pair again
-        pr("epoch used up: forgetting the key\n");
+        pr("epoch used up: key forgotten\n");
         storeForget();
         epoch = storeBootEpoch();
     }
     while (epoch >= EPOCH_USED_UP) {  // nothing stored: no counter is safe, so send nothing; retry hourly
         powerUp(PWR_UART);
-        pr("store: no epoch could be stored, sleeping an hour\n");
-        wdtPet();
+        pr("store: epoch not stored, sleep 1 h\n");
+        wdtKick();
         doSleep(3600000UL);
+        CRUMB(0xF1);
         wdtDeviceReset();
     }
     netCtr = (uint32_t)epoch << 16;

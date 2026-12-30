@@ -506,7 +506,7 @@ bool drawChecked(void) {
     // whose refresh, polled awake, ends after 15.5 s). The wake reason tells: woken by the pin = BUSY released.
     if (!(why & 0x04)) {
         epdFault |= EPD_FAULT_TIMEOUT;
-        pr("epd: refresh did not finish (wake reason %02x)\n", why);
+        pr("epd: refresh unfinished (%02x)\n", why);
         return false;
     }
     return true;

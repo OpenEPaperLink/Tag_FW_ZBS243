@@ -3,6 +3,23 @@
 The OEPL2 tag firmware's versions (`FW_VERSION` in `firmware/net.h`). Each release's notes are its section here.
 For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_ZBS243/tree/oepl1-final).
 
+## 0022
+
+- **No more reboots every few hours:** `wdtPet()` (OEPL's SDK) does not restart the ZBS243 watchdog; only reloading it
+  does. The watchdog counts awake time only, so a tag reset once its awake time since boot reached 30 s: every 6 to
+  10 hours in normal use, or in the middle of a firmware transfer. Now reloaded everywhere (`wdtKick()`).
+- **Identify loop fixed:** when a part of the identify packet was lost, the tag could send its identify at every
+  check-in for ever. It now accepts the access point's acknowledgement for any part and sends only what is missing.
+- **Storage mode** (command STORAGE, feature bit 9; OEPL2_Protocol spec/06): confirm, forget the pairing and the
+  stored image, two full refreshes to white, then sleep until the battery is removed.
+- **New screens** in the layout of the other OEPL2 firmwares; a paired tag with an image draws it again after the
+  first answered check-in at every boot (icons and power-save text from before a restart are gone).
+- **2.7" UC:** less pink over white and black, deeper red, sharper lines: the panel's own waveform with VCOM 0.9 V more
+  negative and the red voltage 1.2 V lower (docs/uc27-pink.md in the dev tree).
+- **1.54" SSDVAR2** (the variant with the picture 8 pixels off) is a release build too.
+- NFC boards: the field-detect line is left floating in sleep (no NFC wake: it costs battery on unmodified boards).
+- Safer radio queue handling; shorter log lines (the 4.2" SSD build fits again).
+
 ## 0020
 
 - **Pairing:** the coordinator learns of a pairing from the tag's first check-in, before the screen refreshes (it used

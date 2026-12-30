@@ -18,6 +18,7 @@
 #include "tagtype.h"
 #include "timer.h"
 #include "wdt.h"
+#include "crumb.h"
 
 #define PLANE_SIZE ((uint16_t)((uint32_t)SCREEN_WIDTH * SCREEN_HEIGHT / 8))  // 32-bit: 400 x 300 overflows 16 bits
 #define DATATYPE_RAW_1BPP 0x20
@@ -42,6 +43,13 @@ void imageInit(void) {
         mType = h.type;
     } else
         imageId = 0;
+}
+
+void imageForget(void) {  // storage mode: no stored image after the next boot
+    powerUp(PWR_EEPROM);
+    eepromErase(IMG_HDR_ADDR, 1);
+    powerDown(PWR_EEPROM);
+    imageId = 0;
 }
 
 static uint8_t popcount16(uint16_t v) {
@@ -128,6 +136,7 @@ static uint16_t __xdata mWaitMs;  // the AP answered BLOCK_WAIT: it owes us this
 // caller can listen for the deferred burst.
 static void collect(uint16_t win) {
     uint32_t t = timerGet(), last = t;
+    CRUMB(0x78);
     uint16_t cap = win + 100 > 400 ? win + 100 : 400, before;
     uint8_t seen = 0, need = popcount16(mWant);
     if (need > BURST) need = BURST;
@@ -162,6 +171,7 @@ static void takePart(uint8_t part, const uint8_t __xdata *data, uint8_t len) {
 }
 
 static void drain(void) {
+    CRUMB(0x79);
     while (netQueued()) {
         uint8_t t = netNextQueued(mKey, KEYID_TAG);
         if (t == MSG_PART && !mAuthOnly && netBodyLen >= 8) {
@@ -218,6 +228,7 @@ bool imageFetch(const uint8_t __xdata *key) {
     static uint8_t __xdata attempt, i, w;
     static uint32_t __xdata t0, rem, dest;
     static bool __xdata fw;
+    CRUMB(0x70);
     t0 = timerGet();
     fw = type == DATATYPE_FW || type == DATATYPE_NFC;  // staged in the OTA region, not shown
     if (size == 0 || size > (type == DATATYPE_NFC ? 2048UL : fw ? FW_MAX_SIZE : 2UL * PLANE_SIZE)) return false;
@@ -240,18 +251,24 @@ bool imageFetch(const uint8_t __xdata *key) {
     nblocks = (size + 1023) >> 10;
     if (fw) eepromErase(dest, (size + 4095) >> 12);
     else eepromErase(IMG_HDR_ADDR, 1 + ((size + 4095) >> 12));
+    CRUMB(0x77);
+    CRUMB_ARG(netQueued());  // more than 16: the free count wrapped (RX bookkeeping race)
+    CRUMB(0x72);
     while (netQueued()) netNextQueued(key, KEYID_TAG);
+    CRUMB(0x73);
     for (mBlock = 0; mBlock < nblocks; mBlock++) {
         rem = size - ((uint32_t)mBlock << 10);
         mBlockLen = rem > 1024 ? 1024 : (uint16_t)rem;
         mParts = (mBlockLen + PART_SIZE - 1) / PART_SIZE;
-        wdtPet();
+        wdtKick();
+        CRUMB(0x71);
         for (attempt = 0; attempt < 10; attempt++) {
             if (!attempt || mAuthOnly && !mWant) {
                 mWant = (1u << mParts) - 1;
                 mHaveMac = 0;
                 if (mAuthOnly) macStart();
             }
+            CRUMB(0x7D);
             request();
             mWaitMs = 0;
             collect(30);
@@ -265,14 +282,16 @@ bool imageFetch(const uint8_t __xdata *key) {
             }
             if (!mWant) {
                 if (!mAuthOnly || blockMacOk()) break;
-                pr("img: block %u MAC mismatch, fetching it again\n", mBlock);
+                pr("img: block %u bad MAC, again\n", mBlock);
             }
         }
         if (mWant || attempt == 10) {
             pr("img: block %u failed, missing %04x\n", mBlock, mWant);
             return false;
         }
+        CRUMB(0x7B);
         eepromWrite(dest + ((uint32_t)mBlock << 10), scratch1k, mBlockLen);
+        CRUMB(0x7C);
     }
     if (fw) {  // nothing to show; the screen keeps its image
         pr("staged: %lu bytes", size);
@@ -282,7 +301,7 @@ bool imageFetch(const uint8_t __xdata *key) {
     writeHeader(size, type);
     imageId = id;
     mType = type;
-    pr("img: %lu bytes (%s, type %02x) in %lu ms, %u requests, %u waits\n", size, mAuthOnly ? "auth-only" : "encrypted",
+    pr("img: %lu B (%s, %02x) %lu ms, %u req, %u waits\n", size, mAuthOnly ? "auth-only" : "encrypted",
        type, (timerGet() - t0) / TIMER_TICKS_PER_MS, imageRequests, imageWaits);
     return true;
 }
@@ -355,7 +374,7 @@ static bool drawG5(void) {
             rd += used;
             awake.g5.dec.pBuf = scratch1k;
             eepromRead(rd, scratch1k, 1024);
-            wdtPet();
+            wdtKick();
         }
         dataBegin();
         for (i = 0; i < SCREEN_WIDTH / 8; i++) {
@@ -366,7 +385,7 @@ static bool drawG5(void) {
         dataEnd();
     }
     endWriteFramebuffer();
-    pr("g5: %u lines decoded, sum %04x rot %04x\n", y, sum, x);
+    pr("g5: %u lines, sum %04x rot %04x\n", y, sum, x);
     return true;
 }
 
@@ -400,5 +419,7 @@ static bool drawOnce(void) {
 void imageDraw(void) {
     uiPairedPending = false;  // an image replaces the pairing code: no "paired" screen any more
     uiImagePending = false;
+    CRUMB(0x74);
     if (imageId) uiSession(drawOnce);
+    CRUMB(0x75);
 }

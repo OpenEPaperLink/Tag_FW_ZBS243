@@ -16,6 +16,12 @@ extern bool __xdata eepromOk;
 
 void setupPortsInitial(void);
 void powerUp(uint8_t parts);
+// Pet the watchdog. On the ZBS243 writing WDTPET (the SDK's wdtPet()) does not restart the count: only writing
+// the reload value does (wdtSetResetVal, as OEPL's wdt10s()/wdt30s() calls everywhere). With wdtPet() alone the
+// watchdog bit after 30 s of AWAKE time summed since boot (it stops in sleep): every few hours in normal use,
+// sooner with longer check-ins (retries, identify), and at the start or end of the second or third firmware
+// transfer in a row.
+void wdtKick(void);
 void powerDown(uint8_t parts);
 void doSleep(uint32_t ms);
 uint16_t readBatteryMv(void);  // via the SSD1619 (powers the EPD briefly)

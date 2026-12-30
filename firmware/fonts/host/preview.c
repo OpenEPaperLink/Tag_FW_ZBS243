@@ -53,7 +53,7 @@ int main(void) {
     const uint8_t mac[8] = {0x18, 0x3e, 0xd9, 0xbc, 0x72, 0x02, 0x00, 0x00};
     screenCode(code, mac);
     dump("code");
-    screenPaired(20);
+    screenPaired(20, mac);
     dump("paired");
     screenSleeping(0);
     dump("sleep0");

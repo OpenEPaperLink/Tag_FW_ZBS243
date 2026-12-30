@@ -305,12 +305,140 @@ void epdEnterSleep() {
     isInited = false;
 }
 
+// OEPL2: reads. This controller answers only when CS is pulsed per byte, like its writes (EPD_BYTEWISE_CS);
+// OEPL's commandReadBegin() keeps CS low over command and data and reads 0xFF/0x00 here.
+static void rdBegin(uint8_t cmd) {
+    markCommand();
+    epdSelect();
+    epdSend(cmd);
+    epdDeselect();
+    P0DIR = (P0DIR & ~(1 << 0)) | (1 << 1);  // SDA (P0.1) input, clock by hand
+    P0 &= ~(1 << 0);
+    P0FUNC &= ~((1 << 0) | (1 << 1));
+    P2_2 = 1;
+}
+static uint8_t rdByte(void) {
+    uint8_t v;
+    epdSelect();
+    v = epdReadByte();
+    epdDeselect();
+    return v;
+}
+#define rdEnd commandReadEnd
+static int8_t uc27Temp(void) {  // TSC (only after power-on): whole degrees C
+    int8_t t;
+    rdBegin(CMD_TEMPERATURE_CALIB);
+    epdBusyWait(TIMER_TICKS_PER_MS * 100);
+    t = (int8_t)rdByte();
+    rdByte();
+    rdEnd();
+    return t;
+}
+
+// OEPL2 pink-hue fix (docs/UC27-PINK.md). The OTP waveform sets (one per temperature band) leave a pink cast over
+// white and black: red pigment drifts into them. We load the panel's own OTP set for the measured temperature into
+// the LUT registers, unchanged, but with VCOM DC more negative and the red voltage (VSHR) lower, which keeps white
+// whiter, red redder and fine black lines sharper (measured on TR5, 20-25 C).
+#define UC27_VCOM_MORE 18  // VCOM DC: OTP value + 18 steps of -0.05 V (-1.30 V -> -2.20 V)
+#define UC27_VSHR_LESS 6   // VSHR: OTP value - 6 steps of 0.2 V (5.0 V -> 3.8 V), not below 2.4 V
+#ifndef UC27_CDI
+#define UC27_CDI 0x87  // VCOM and data interval: border (VBD 7:6) LUTW, DDX 00, 10 hsync
+#endif
+#define OTP_WF 0xD9        // one waveform set: osc, vsh, vsl, vshr, vdcs, LUTC (44), LUTWW/R/W/B (42 each)
+static bool __xdata lutReg;  // the last setup loaded register LUTs: PSR must select them
+static void otpRead(uint16_t addr, uint8_t n, uint8_t __xdata *dst) {
+    rdBegin(CMD_READ_OTP);
+    rdByte();  // dummy
+    while (addr--) rdByte();
+    while (n--) *dst++ = rdByte();
+    rdEnd();
+}
+static void lutOut(uint8_t reg, const uint8_t __xdata *p, uint8_t n) {
+    markCommand();
+    epdSelect();
+    epdSend(reg);
+    epdDeselect();
+    markData();
+    while (n--) {
+        epdSelect();
+        epdSend(*p++);
+        epdDeselect();
+    }
+}
+static bool uc27OtpLuts(void) {
+    static uint8_t __xdata wf[OTP_WF];
+    int8_t t, b, prev = -128;
+    uint8_t tr, vshr, vdcs;
+    otpRead(0, 16, wf);  // check code, LUT version, temperature boundaries 0-13
+    if (wf[0] != 0xA5) return false;
+    t = uc27Temp();
+    for (tr = 0; tr < 14; tr++) {  // TRn: boundary n-1 <= T < boundary n; the list ends where it stops rising
+        b = (int8_t)wf[2 + tr];
+        if (b <= prev || t < b) break;
+        prev = b;
+    }
+    otpRead(0x100 * (tr + 1), OTP_WF, wf);
+    if (wf[0] == 0xFF) return false;  // set not programmed
+    vshr = wf[3] & 0x7F;
+    vshr = vshr > UC27_VSHR_LESS ? vshr - UC27_VSHR_LESS : 0;
+    vdcs = (wf[4] & 0x3F) + UC27_VCOM_MORE;
+    if (vdcs > 0x3A) vdcs = 0x3A;  // -3.0 V
+    epdWrite(CMD_POWER_SETTING, 5, VDS_INTERNAL | VDG_INTERNAL, (wf[1] >> 6) | ((wf[2] >> 4) & 0x04), wf[1] & 0x3F,
+             wf[2] & 0x3F, vshr);
+    epdWrite(CMD_PLL_CONTROL, 1, wf[0]);
+    epdWrite(CMD_VCOM_DC_SETTING, 1, vdcs);
+    lutOut(0x20, wf + 5, 44);
+    lutOut(0x21, wf + 0x31, 42);
+    lutOut(0x22, wf + 0x5B, 42);
+    lutOut(0x23, wf + 0x85, 42);
+    lutOut(0x24, wf + 0xAF, 42);
+    pr("epd: %d C, waveform %u\n", t, tr);
+    return true;
+}
+
+#ifdef UC27_TUNE
+#include "uc27tune.h"
+void wdtKick(void);  // power.c: a real watchdog reload
+struct uc27Tune __xdata uc27t;  // all zero: OEPL's setup
+#define PSR_LUT ((uc27t.flags & T_LUTREG) ? LUT_REG : LUT_OTP)
+static void sendLut(uint8_t reg, const uint8_t __code *p, uint8_t n) {
+    markCommand();
+    epdSelect();
+    epdSend(reg);
+    epdDeselect();
+    markData();
+    while (n--) {
+        epdSelect();
+        epdSend(*p++);
+        epdDeselect();
+    }
+}
+static void tuneApply(void) {
+    if (uc27t.flags & T_PWR) epdWrite(CMD_POWER_SETTING, 5, uc27t.pwr[0], uc27t.pwr[1], uc27t.pwr[2], uc27t.pwr[3], uc27t.pwr[4]);
+    if (uc27t.flags & T_PLL) epdWrite(CMD_PLL_CONTROL, 1, uc27t.pll);
+    if (uc27t.flags & T_VCOM) epdWrite(CMD_VCOM_DC_SETTING, 1, uc27t.vcom);
+    if (uc27t.flags & T_TEMP) {
+        epdWrite(CMD_CASCADE_SET, 1, 0x02);  // TSFIX: temperature from TS_SET
+        epdWrite(CMD_FORCE_TEMPERATURE, 1, uc27t.temp);
+    }
+    if (uc27t.flags & T_LUTREG) {
+        sendLut(0x20, uc27t.lut[0], 44);
+        sendLut(0x21, uc27t.lut[1], 42);
+        sendLut(0x22, uc27t.lut[2], 42);
+        sendLut(0x23, uc27t.lut[3], 42);
+        sendLut(0x24, uc27t.lut[4], 42);
+    }
+}
+#else
+#define PSR_LUT (lutReg ? LUT_REG : LUT_OTP)
+#endif
+
 static void epdDrawDirection(bool direction) {
     if (direction == drawDirection) return;
 
     drawDirection = direction;
 
-    uint8_t psr_setting = FORMAT_BWR | BOOSTER_ON | RESET_NONE | LUT_OTP | SHIFT_RIGHT;
+    uint8_t psr_setting = FORMAT_BWR | BOOSTER_ON | RESET_NONE | PSR_LUT | SHIFT_RIGHT;
     if (drawDirection) {
         psr_setting |= SCAN_DOWN;
     } else {
@@ -337,7 +465,12 @@ bool epdSetupChecked(void) {
     drawDirection = true;
     epdDrawDirection(false);
     epdWrite(0x16, 1, 0x00);
-    epdWrite(0x50, 1, 0x87);
+#ifdef UC27_TUNE
+    epdWrite(0x50, 1, (uc27t.flags & T_CDI) ? uc27t.cdi : 0x87);
+    tuneApply();
+#else
+    epdWrite(0x50, 1, UC27_CDI);
+#endif
 
     epdWrite(CMD_POWER_ON,0);
     if (!epdWaitUntilBusy(TIMER_TICKS_PER_MS * 10)) {  // OEPL: epdWaitUntilBusy(1333): measured busy at once
@@ -351,6 +484,13 @@ bool epdSetupChecked(void) {
         pr("epd: power-on did not complete\n");
         return false;
     }
+#if !defined(UC27_TUNE) && !defined(UC27_OTP_LUT)  // UC27_OTP_LUT: OEPL's behaviour (the OTP waveform as is)
+    lutReg = uc27OtpLuts();  // needs power-on (temperature) and an idle BUSY (LUT registers)
+    if (lutReg) {
+        drawDirection = true;
+        epdDrawDirection(false);  // PSR again, now selecting the register LUTs
+    }
+#endif
 #ifdef DEBUGEPD
     pr("EPD: setup complete\n");
 #endif
@@ -363,6 +503,36 @@ static uint8_t epdGetStatus() {
     commandReadEnd();
     return sta;
 }
+#ifdef UC27_TUNE
+void uc27ReadTest(void) {  // OEPL's read (CS held over command and data) vs CS pulsed per byte
+    uint8_t i;
+    commandReadBegin(0x70);
+    pr("rd cs held: rev");
+    for (i = 0; i < 3; i++) pr(" %02x", epdReadByte());
+    commandReadEnd();
+    rdBegin(0x70);
+    pr("\nrd cs per byte: rev");
+    for (i = 0; i < 3; i++) pr(" %02x", rdByte());
+    rdEnd();
+    rdBegin(0x71);
+    pr(", flg %02x", rdByte());
+    rdEnd();
+    pr(", temp %d\n", uc27Temp());
+}
+void uc27OtpDump(void) {  // ROTP: dummy byte, then OTP 0x000-0xFFF
+    uint16_t a;
+    rdBegin(0xA2);
+    rdByte();
+    for (a = 0; a < 4096; a++) {
+        if (!(a & 31)) pr("\nOTP %03x:", a);
+        pr(" %02x", rdByte());
+        if (!(a & 255)) wdtKick();
+    }
+    rdEnd();
+    pr("\n");
+}
+uint16_t uc27ReadTemp(void) { return (uint16_t)(uint8_t)uc27Temp() << 8; }
+#endif
 uint16_t epdGetBattery(void) {
     uint8_t sta;
     commandReadBegin(0x51);

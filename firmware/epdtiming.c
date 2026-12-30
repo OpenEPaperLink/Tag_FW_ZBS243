@@ -39,7 +39,7 @@ static void watch(const char __code *what, uint16_t ms) {
         pr("@%luus", mAt[i] * 3 / 4);
     }
     pr(" end %u\n", P2_1);
-    wdtPet();
+    wdtKick();
 }
 
 void epdTiming(void) {

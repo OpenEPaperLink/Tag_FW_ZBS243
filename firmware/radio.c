@@ -3,6 +3,7 @@
 #include "asmUtil.h"
 //#include "tagtype.h"
 #include "cpu.h"
+#include "crumb.h"
 #include "printf.h"
 #include "timer.h"
 
@@ -127,6 +128,7 @@ bool radioTx(const void __xdata *packetP)  // waits for tx end
     uint16_t bkp, wait;
     __bit irqs;
 
+    CRUMB(0x50);
     // CCA: RADIO_curRfState bit 0 = channel clear (measured: 99% on a quiet channel, ~25% while another node
     // floods it). Up to 8 tries with 0.3..1.2 ms random backoff, then send anyway.
     {

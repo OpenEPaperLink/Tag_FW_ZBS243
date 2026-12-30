@@ -19,6 +19,9 @@ static void pinsFor(uint8_t how);
 static bool readBlock(uint8_t blk, uint8_t __xdata *out);
 
 uint8_t __xdata nfcAddr;  // first address found (0 = none)
+// No NFC wake: the field-detect line (P1.3) has a pull-up on most boards that back-powers the NFC chip through its
+// I2C pull-ups, so arming it costs battery unless the board is modified (OEPL wiki "M2 NFC"). P1.3 is left high-Z
+// in sleep (power.c doSleep).
 uint8_t __xdata nfcHow;   // 1 hardware, 2 bit-bang P1.4=SCL, 3 bit-bang P1.5=SCL
 uint8_t __xdata nfcBlock0[16];  // NTAG block 0 as read at boot: serial, lock bytes, capability container (12..15)
 bool __xdata nfcBlock0Ok;
@@ -93,7 +96,7 @@ static uint8_t hwScan(void) {
         }
     }
     if (hits > 4) {  // a real bus has a device or two: "everything ACKs" means SDA is held low
-        pr(" ... %d addresses answer: SDA stuck low, ignored", hits);
+        pr(" %d answer: SDA stuck low", hits);
         found = 0;
     }
     pr("\n");
@@ -195,7 +198,7 @@ static uint8_t bbScan(uint8_t scl, uint8_t sda) {
         }
     }
     if (hits > 4) {
-        pr(" ... %d addresses answer: SDA stuck low, ignored", hits);
+        pr(" %d answer: SDA stuck low", hits);
         found = 0;
     }
     pr("\n");
@@ -320,7 +323,7 @@ uint8_t nfcWrite(uint32_t ee, uint16_t len) {
     }
     powerUp(PWR_EEPROM);
     for (blk = 0; blk < n; blk++) {
-        wdtPet();
+        wdtKick();
         eepromRead(ee + ((uint16_t)blk << 4), buf, 16);
         if ((uint16_t)blk * 16 + 16 > len)
             for (i = len - (uint16_t)blk * 16; i < 16; i++) buf[i] = 0;

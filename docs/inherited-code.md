@@ -34,6 +34,7 @@ This document covers what the OEPL2 firmware takes from the ZBS243 SDK (`zbs243_
 | `eepromPrvBusyWait()` has no timeout | `eeprom.c` | A dead or missing chip hangs every write and erase | `firmware/sdk/eeprom.c`: 4 s, fw 001D | yes |
 | W25Q80DV (no SFDP) sized as 512 KB | `eeprom.c` | Half the chip unused | `firmware/sdk/eeprom.c`, fw 001D | yes |
 | `selfUpdate()`: `malloc(320)`, no check that the updater fits | `board/boardcommon.c` | | `firmware/sdk/boardcommon.c`: `awake.updater` with a size check, fw 001E | yes |
+| `wdtPet()` (writes WDTPET = 0) does not restart the watchdog; only rewriting the reload value (`wdtSetResetVal()`, i.e. `wdt10s()`/`wdt30s()`) does. OEPL itself never calls `wdtPet()` | `soc/zbs243/wdt.c` | A firmware that pets with `wdtPet()` resets after 30 s of awake time summed since boot (the watchdog stops in sleep): OEPL2 up to 0021 rebooted every 5-10 h, sooner with retries or identify rounds, and during firmware transfers | `firmware/power.c` `wdtKick()` (= `wdt30s()`), fw 0021 | yes (the function is there; OEPL does not use it) |
 | `selfUpdate()` neither verifies nor survives a power cut | `board/boardcommon.c` | A brown-out during the 63-page copy leaves the tag needing a programmer | Mitigated: OTA refused below 2400 mV (`main.c`, fw 001D). Not verified | yes |
 
 ## OEPL2's own bugs found in the same review
@@ -44,6 +45,8 @@ This document covers what the OEPL2 firmware takes from the ZBS243 SDK (`zbs243_
 | NFC block write: power cut while the NTAG was still programming | `firmware/nfc.c` | Could wipe block 0, and with it the chip's I2C address (seen on the 88MZ100 port) | fw 001C |
 | NFC feature bits set on every board with the NFC footprint | `firmware/ident.c` | Tags without the chip claimed NFC (writing was gated correctly on the caps) | fw 001D |
 
+| Identify: only an ASSOC_ACK echoing the last part's counter was taken. After a lost first part the AP completed its old set with the next round's first part (acknowledged with that part's counter) and began a new set with the resent last part, reported incomplete: the tag identified at every check-in, for as long as the AP kept the set | `firmware/ident.c` | The identify loop (341a on h2, 3e18 on mg21) | fw 0021: any counter of the identify counts, masks add up, only missing parts are resent after an ACK |
+| RX queue readers returned without releasing an entry with a length <= 0 | `firmware/net.c` | The drain loops would spin until the watchdog | fw 0021 |
 | Tag epoch: no read-back of the boot bit, a failed fold ignored, the 16-bit epoch wrapping to 0, the epoch log reset by a repaired rewrite (counters reused) | `firmware/store.c` | Nonce reuse under the tag key after 65535 boots, a failed flash write, or a power cut during an infopage rewrite | fw 001F (OEPL2_Protocol spec/02 "Tag counters") |
 
 ## Looked at, left as they are

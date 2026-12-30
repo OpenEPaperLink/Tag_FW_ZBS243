@@ -6,6 +6,7 @@
 #define IMG_HDR_ADDR 0x1000UL   // one 4 KB sector
 #define IMG_DATA_ADDR 0x2000UL
 
+void imageForget(void);  // erase the stored image header (storage mode)
 extern uint32_t __xdata imageId;  // image on screen / stored (0 = none)
 void imageInit(void);             // reads the stored header (EEPROM must be up)
 #define IMG_FLAG_AUTH_ONLY 0x01  // parts come as MSG_PART_AUTH, one MAC per 1 KB block, no encryption

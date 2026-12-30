@@ -51,13 +51,13 @@ bool uiSession(bool (*draw)(void)) {
             return true;
         }
         powerDown(PWR_EPD);  // best effort: leave the panel in deep sleep
-        wdtPet();
+        wdtKick();
     }
     wdt30s();
     uiEpdLastFault = epdFault ? epdFault : 0x80;
     if (++uiEpdFails >= EPD_MAX_FAILS) {
         uiEpdOff = true;
-        pr("epd: display keeps failing, not driving it any more\n");
+        pr("epd: keeps failing, given up\n");
     }
     return false;
 }
@@ -79,7 +79,7 @@ static bool codeOnce(void) {
 
 static bool pairedOnce(void) {
     if (!begin()) return false;
-    screenPaired(netChannel);
+    screenPaired(netChannel, mSelfMac);
     return end();
 }
 
@@ -132,3 +132,10 @@ static bool sleepingOnce(void) {  // power-save: white screen, text and icons
 }
 
 void uiShowSleeping(void) { uiSession(sleepingOnce); }
+
+static bool blankOnce(void) {  // storage mode: white on every plane, a full refresh
+    if (!begin()) return false;
+    return end();
+}
+
+void uiShowBlank(void) { uiSession(blankOnce); }
