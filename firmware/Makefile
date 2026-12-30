@@ -28,6 +28,10 @@ endif
 ifdef OTA_URL
 FLAGS += -DOTA_URL='$(OTA_URL)'
 endif
+FLAGS += -DOEPL_PRINTF_H='"$(SDK)/printf.h"'
+ifdef QUIET
+FLAGS += -DQUIET  # no UART log: the release option for boards short of flash
+endif
 FLAGS += -I. -Iepd -Iinclude -I../third_party/g5 -I$(SDK) -I$(SDK)/board -I$(SDK)/soc/zbs243 -I$(SDK)/soc -I$(SDK)/cpu/8051
 LDFLAGS = --code-size 0xF800
 
@@ -40,7 +44,7 @@ EPD_SRC = epd/$(EPD_DRV).c
 endif
 OEPL_SRCS = $(EPD_ORIG) soc/zbs243/soc.c soc/zbs243/wdt.c soc/zbs243/sleep.c soc/zbs243/spi.c \
             soc/zbs243/timer.c soc/zbs243/flash.c soc/zbs243/temperature.c \
-            cpu/8051/aes.c cpu/8051/printf.c cpu/8051/asmUtil.c cpu/8051/cpu.c cpu/8051/random.c
+            cpu/8051/aes.c $(if $(QUIET),,cpu/8051/printf.c) cpu/8051/asmUtil.c cpu/8051/cpu.c cpu/8051/random.c
 ifeq ($(APP),main)
 LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c crumb.c main.c radio.c ccm8.c power.c store.c net.c ui.c entropy.c image.c ident.c ota.c epdtiming.c battprobe.c battery.c nfc.c text.c screens.c stubs.c g5dec.c $(EPD_SRC)
 else

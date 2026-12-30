@@ -25,6 +25,7 @@ uses to back up the infopage, [memory.md](memory.md)).
 |---|---|
 | `BUILD` | the board (required) |
 | `ACCENT=yellow` | the 4.2" UC with yellow instead of red |
+| `QUIET=1` | no UART log: about 6 KB less flash and a little less energy per check-in. `release.sh` builds the release files this way (`LOG=1 ./release.sh` keeps the log); a plain `make` keeps it, for debugging |
 | `OTA_URL='"https://…"'` | identify TLV 09: where a coordinator should look for this build's updates. `release.sh` sets it to the repository's release page (on GitHub Actions the repository it runs in, so a fork's releases point to the fork; `OTA_URL=none ./release.sh` leaves it out) |
 | `EXTRA=-DFW_VERSION=0x0012` | another version number, to test updates |
 | `ORIG_EPD=1` | the SDK's original panel driver instead of the fixed copy (for comparisons) |
