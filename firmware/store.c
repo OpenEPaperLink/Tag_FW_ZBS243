@@ -238,6 +238,19 @@ uint16_t storeBootEpoch(void) {
     return e >= EPOCH_USED_UP ? EPOCH_USED_UP : (uint16_t)e;
 }
 
+#ifndef NO_DIAG  // the name (and DIAG) are left out of the log builds: no room
+char __xdata storeNameBuf[NAME_MAX + 1];
+uint8_t storeName(void) {
+    uint8_t n = 0;
+    while (n < NAME_MAX && setRec.name[n] >= 0x20 && setRec.name[n] < 0x7F) {
+        storeNameBuf[n] = setRec.name[n];
+        n++;
+    }
+    storeNameBuf[n] = 0;
+    return n;
+}
+#endif
+
 void storeLoadSettings(void) {
     flashRead(FLASH_INFOPAGE_ADDR + IP_SET, (uint8_t __xdata *)&setRec, sizeof(setRec));
     if (!magicIs(setRec.magic, kSetMagic)) {

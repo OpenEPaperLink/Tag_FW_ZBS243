@@ -151,6 +151,7 @@ static void redrawStatus(void) {  // the stored image again, with the current ov
 // ---- diagnostics screen (command DIAG): plain text, formatted by hand (release builds have no printf)
 static char __xdata *__xdata mP;
 static void dS(const char __code *s) { while (*s) *mP++ = *s++; }
+static void dX(const char __xdata *s) { while (*s) *mP++ = *s++; }
 static void dU(uint16_t v) {
     static char __xdata b[6];
     static uint8_t __xdata n;
@@ -166,15 +167,20 @@ static void dH(uint8_t v) {
     *mP++ = "0123456789ABCDEF"[v >> 4];
     *mP++ = "0123456789ABCDEF"[v & 15];
 }
+static void storageMode(void);  // (used by the command handler above its definition)
 static void diagShow(void) {
     static uint8_t __xdata i;
-    mP = diagText[0]; dS("MAC "); for (i = 6; i--;) dH(mSelfMac[i]); *mP = 0;
-    mP = diagText[1]; dS("FW "); dH(FW_VERSION >> 8); dH(FW_VERSION & 0xFF);
-    dS(mResetReason == 3 ? " low battery" : mResetReason ? " reboot" : " power-on");  // 1: watchdog or software *mP = 0;
-    mP = diagText[2]; dS("Batt "); dU(mBattery); dS(" mV "); dI(mTemp); dS(" C"); *mP = 0;
-    mP = diagText[3]; dS("RSSI "); dI(netRssi); dS(", AP "); dI(mApRssi); *mP = 0;
-    mP = diagText[4]; dS("Ch "); dU(netChannel); dS(", AP "); dH(netAp[1]); dH(netAp[0]); *mP = 0;
-    mP = diagText[5]; dS("Every "); dU(mInterval); dS(" s"); *mP = 0;
+    static uint8_t __xdata k;
+    k = 0;  // as many lines as fit are drawn: the name (when it has one) second, after the MAC
+    mP = diagText[k++]; dS("MAC "); for (i = 6; i--;) dH(mSelfMac[i]); *mP = 0;
+    if (storeName()) { mP = diagText[k++]; dX(storeNameBuf); *mP = 0; }
+    mP = diagText[k++]; dS("FW "); dH(FW_VERSION >> 8); dH(FW_VERSION & 0xFF);
+    dS(mResetReason == 3 ? " low battery" : mResetReason ? " reboot" : " power-on"); *mP = 0;  // 1: watchdog or software
+    mP = diagText[k++]; dS("Batt "); dU(mBattery); dS(" mV "); dI(mTemp); dS(" C"); *mP = 0;
+    mP = diagText[k++]; dS("RSSI "); dI(netRssi); dS(", AP "); dI(mApRssi); *mP = 0;
+    mP = diagText[k++]; dS("Ch "); dU(netChannel); dS(", AP "); dH(netAp[1]); dH(netAp[0]); *mP = 0;
+    mP = diagText[k++]; dS("Every "); dU(mInterval); dS(" s"); *mP = 0;
+    while (k < DIAG_LINES) diagText[k++][0] = 0;
     uiShowDiag();
 }
 
@@ -770,6 +776,26 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
                 mSoon = 5;
                 break;
 #endif
+#ifndef NO_DIAG
+            case 18:  // NAME(name): 0-19 printable ASCII (NAME_MAX), empty clears it; anything else is ignored
+                if (netBodyLen <= 11 + NAME_MAX) {
+                    static uint8_t __xdata i, len;
+                    len = netBodyLen - 11;
+                    for (i = 0; i < len && netBody[11 + i] >= 0x20 && netBody[11 + i] < 0x7F; i++)
+                        ;
+                    if (i == len) {
+                        for (i = 0; i < NAME_MAX; i++) setRec.name[i] = i < len ? netBody[11 + i] : 0xFF;
+                        if (storeSaveSettings()) {
+                            storeName();
+                            pr("cmd: name '%s'\n", storeNameBuf);
+                            if (!imageId && !mDiagLeft) uiShowPaired();  // the status screen with it
+                        }
+                    }
+                }
+                mAckSeq = seq;
+                mSoon = 5;
+                break;
+#endif
             case 13:  // STORAGE: does not return
                 mAckSeq = seq;
                 storageMode();
@@ -808,6 +834,12 @@ static void storageMode(void) {
         doSleep(1000);
     }
     pr("storage: unpairing\n");
+#ifndef NO_DIAG
+    if (setRec.name[0] != (char)0xFF) {  // storage mode clears the tag's name too (spec/06)
+        memset(setRec.name, 0xFF, NAME_MAX);
+        storeSaveSettings();
+    }
+#endif
     storeForget();
     imageForget();
     rfWakeOn = false;

@@ -1,6 +1,7 @@
 // The text screens, in the layout the other OEPL2 tag firmwares (and OEPL1) use: a header at the top left, the
 // content below it, the tag's MAC and firmware at the bottom. Lines that don't fit a small panel are left out, least
 // important first. Only text drawing here (no session handling), so fonts/preview.sh can build it on a PC.
+#include "store.h"
 #include "screens.h"
 
 #include "net.h"
@@ -169,6 +170,9 @@ void screenPaired(uint8_t channel, const uint8_t __xdata *mac) {
     line(TXT_LARGE, false, "AP Found");
     line(TXT_SMALL, false, "Waiting for data");
     line(TXT_SMALL, true, ch);
+#ifndef NO_DIAG
+    if (storeName()) line(TXT_SMALL, false, storeNameBuf);  // the tag's own name (spec/06)
+#endif
     mMacIn = mac;
     mLeft = mY;
     footRoom();
@@ -184,7 +188,7 @@ void screenDiag(void) {
     if (txtWidth(TXT_LARGE, "Diagnostics") + 2 * MARGIN <= PIC_W) line(TXT_LARGE, false, "Diagnostics");
     else line(TXT_SMALL, false, "Diagnostics");
     for (i = 0; i < DIAG_LINES; i++) {
-        if (mY + txtSlot(TXT_SMALL) > PIC_H) break;
+        if (mY + txtSlot(TXT_SMALL) > PIC_H || !diagText[i][0]) break;
         line(TXT_SMALL, false, diagText[i]);
     }
 }

@@ -3,6 +3,17 @@
 The OEPL2 tag firmware's versions (`FW_VERSION` in `firmware/net.h`). Each release's notes are its section here.
 For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_ZBS243/tree/oepl1-final).
 
+## 002B
+
+- **The tag's own name** (OEPL2_Protocol spec/06: command 18 NAME, identify TLV 16, feature bit 13): up to 19 plain
+  characters (the room left in the settings record), kept on the tag, shown on the "AP Found" screen and second on the
+  diagnostics screen. A coordinator (2.5.0 and later) sends its name for the tag and takes the tag's when it has none.
+  Kept when the tag is unpaired and across firmware updates, cleared by storage mode, never sent unencrypted. Not in
+  the builds with the UART log (no room), like the diagnostics screen
+- Fixed: the diagnostics screen's firmware line was not terminated (it showed right only while the memory behind it
+  was empty)
+- (0029 and 002A were test builds)
+
 ## 0028
 
 - **Tags that never woke up again:** after an image or a command the tag checks in again at once. When that check-in

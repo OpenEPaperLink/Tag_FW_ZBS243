@@ -1,3 +1,4 @@
+#include "store.h"
 #include "ident.h"
 #include "mem.h"
 #include "crumb.h"
@@ -5,7 +6,7 @@
 #ifdef NO_DIAG
 #define DIAG_FEAT 0
 #else
-#define DIAG_FEAT (1 << 11)  // 11: DIAG
+#define DIAG_FEAT ((1 << 11) | (1 << 13))  // 11: DIAG, 13: NAME (both left out of the log builds: no room)
 #endif
 
 #include "asmUtil.h"
@@ -90,6 +91,14 @@ static void build(void) {
     tlvStart(0x0A, 2);
     put16((1 << 4) | (1 << 5) | (1 << 6) | (1 << 9) | DIAG_FEAT | (nfcAddr ? (1 << 1) | (1 << 7) : 0));  // 9: STORAGE
     putStr(0x0B, HW_STRING);
+#ifndef NO_DIAG
+    {  // TLV 16 NAME: the most it keeps, then its name (encrypted, as all of identify)
+        uint8_t n = storeName(), i;
+        tlvStart(0x16, 1 + n);
+        put8(NAME_MAX);
+        for (i = 0; i < n; i++) put8(storeNameBuf[i]);
+    }
+#endif
     // G5: most colour changes one line may have (the decoder stops at G5_MAX_LINE_FLIPS stored flips; 2 of margin
     // for the end-of-line codes). The coordinator sends busier images raw
     tlvStart(0x0E, 2);

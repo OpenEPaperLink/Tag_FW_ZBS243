@@ -19,7 +19,7 @@
 #define XRAM_AWAKE      0xE000
 #define XRAM_AWAKE_SIZE 0x0300
 
-#define IDENT_BLOB_MAX  220  // identify TLVs (ident.c)
+#define IDENT_BLOB_MAX  255  // identify TLVs (ident.c): ~200 with a full name (inside the union: no more RAM)
 #define OTA_WINDOW      128  // otaCheck() scans the new image in 128-byte steps...
 #define OTA_OVERLAP     48   // ...with this much overlap, so a marker never straddles unseen
 #define UPDATER_MAX     160  // the self-updater's code (sdk/boardcommon.c), on its way to flash page 63

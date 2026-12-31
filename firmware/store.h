@@ -27,9 +27,12 @@ struct SetRec {
     uint8_t magic[4];  // "OP2S"
     uint8_t mac[8];    // MAC override (all FF: use the factory MAC at infopage 0x10)
     uint8_t flags;     // SET_*
-    uint8_t rsv[19];
+    char name[19];     // the tag's own name (NAME, spec/06): printable ASCII, then 0xFF (as an old record's rsv)
 };  // 32 bytes
 extern struct SetRec __xdata setRec;  // always valid after storeLoadSettings() (defaults when absent)
+#define NAME_MAX 19  // what setRec has room for (identify TLV 16 says so)
+extern char __xdata storeNameBuf[NAME_MAX + 1];
+uint8_t storeName(void);  // setRec.name into storeNameBuf (NUL-terminated); its length
 void storeLoadSettings(void);
 bool storeSaveSettings(void);          // page rewrite
 
