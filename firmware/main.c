@@ -22,6 +22,7 @@
 #include "power.h"
 #include "printf.h"
 #include "radio.h"
+#include "screens.h"
 #include "soc.h"
 #include "store.h"
 #include "tagtype.h"
@@ -64,6 +65,7 @@ static uint8_t __xdata mKp[16];
 static uint8_t __xdata mFlags;
 static uint16_t __xdata mBattery;
 static int8_t __xdata mTemp;
+static int8_t __xdata mApRssi;   // the AP's reading of our last frame (from REPLY)
 static uint16_t __xdata mInterval;
 static uint8_t __xdata mCheckins;
 #ifdef PS_TEST
@@ -79,6 +81,7 @@ static uint8_t __xdata mCheckins;
 #endif
 static uint32_t __xdata mSinceBatt = BATT_PERIOD;
 static bool __xdata mStorage;          // STORAGE received: confirming it, no other command
+static uint16_t __xdata mDiagLeft;     // seconds the diagnostics screen still stays (0: not shown)
 static uint8_t __xdata mSoon;         // seconds until the next check-in, overriding the interval once (0: none)
 
 // CHECKIN: send only what the AP has not had yet. Events set a P_ bit; the values that change on their own are
@@ -119,7 +122,7 @@ static void batteryGuard(void) {
     mBattery = mv;
 }
 
-// power-save: no radio at all, a weekly redraw with the "sleeping" overlay; only a reboot (power removed) ends it
+// power-save: no radio at all, a daily redraw with the "sleeping" overlay; only a reboot (power removed) ends it
 #ifdef PS_TEST
 #define PS_UNPAIRED_S 120UL        // test build: 2 minutes
 #define PS_NOAP_S 300UL         // (5 min, so the no-signal icon can be tested first)
@@ -127,7 +130,7 @@ static void batteryGuard(void) {
 #else
 #define PS_UNPAIRED_S (24UL * 3600)          // unpaired for a day
 #define PS_NOAP_S (7UL * 24 * 3600)          // paired, but no AP found for a week
-#define PS_PERIOD_MS (7UL * 24 * 3600 * 1000)  // weekly redraw against fading / ghosting
+#define PS_PERIOD_MS (24UL * 3600 * 1000)  // daily redraw against fading / ghosting
 #endif
 static uint32_t __xdata mWithoutAp;  // seconds since the last successful check-in
 #ifdef PS_TEST
@@ -139,6 +142,43 @@ static uint32_t __xdata mWithoutAp;  // seconds since the last successful check-
 static void redrawStatus(void) {  // the stored image again, with the current overlay icons
     if (imageId) imageDraw();
 }
+
+#ifndef NO_DIAG
+// ---- diagnostics screen (command DIAG): plain text, formatted by hand (release builds have no printf)
+static char __xdata *__xdata mP;
+static void dS(const char __code *s) { while (*s) *mP++ = *s++; }
+static void dU(uint16_t v) {
+    static char __xdata b[6];
+    static uint8_t __xdata n;
+    n = 0;
+    do { b[n++] = '0' + v % 10; v /= 10; } while (v);
+    while (n) *mP++ = b[--n];
+}
+static void dI(int16_t v) {
+    if (v < 0) { *mP++ = '-'; v = -v; }
+    dU(v);
+}
+static void dH(uint8_t v) {
+    *mP++ = "0123456789ABCDEF"[v >> 4];
+    *mP++ = "0123456789ABCDEF"[v & 15];
+}
+static void diagShow(void) {
+    static uint8_t __xdata i;
+    mP = diagText[0]; dS("MAC "); for (i = 6; i--;) dH(mSelfMac[i]); *mP = 0;
+    mP = diagText[1]; dS("FW "); dH(FW_VERSION >> 8); dH(FW_VERSION & 0xFF);
+    dS(mResetReason == 3 ? " low battery" : mResetReason ? " reboot" : " power-on");  // 1: watchdog or software *mP = 0;
+    mP = diagText[2]; dS("Batt "); dU(mBattery); dS(" mV "); dI(mTemp); dS(" C"); *mP = 0;
+    mP = diagText[3]; dS("RSSI "); dI(netRssi); dS(", AP "); dI(mApRssi); *mP = 0;
+    mP = diagText[4]; dS("Ch "); dU(netChannel); dS(", AP "); dH(netAp[1]); dH(netAp[0]); *mP = 0;
+    mP = diagText[5]; dS("Every "); dU(mInterval); dS(" s"); *mP = 0;
+    uiShowDiag();
+}
+
+static void diagEnd(void) {  // back to the picture (or the paired screen without one)
+    if (imageId) imageDraw();
+    else uiShowPaired();
+}
+#endif
 
 static void lostAp(void) {
     if (!uiOvlNoSig && mWithoutAp > NOSIG_S) {
@@ -162,7 +202,7 @@ static void powerSave(void) {
         pr(", battery %u mV\n", mBattery);
         uiLowBatt = mBattery && mBattery < 2450;
         uiOvlNoSig = true;
-        uiEpdRetry();  // one display session per week, even after earlier display trouble
+        uiEpdRetry();  // one display session per day, even after earlier display trouble
         uiShowSleeping();  // white screen with the text and icons: the last image is gone
         pr("ps: drawn (%02x)\n", uiEpdLastFault);
         uiSleepWeek++;
@@ -346,7 +386,6 @@ static void deriveKa(const uint8_t __xdata *ap, uint8_t __xdata *out) {
 static int8_t __xdata mBestScore;
 static uint8_t __xdata mBestCh, mBestAp[8], mBestKa[16];
 static bool __xdata mFound;
-static int8_t __xdata mApRssi;   // the AP's reading of our last frame (from REPLY)
 static int8_t __xdata mApScore;  // round-trip score of the current AP at selection time
 
 static void scanChannel(uint8_t ch) {
@@ -717,6 +756,16 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
                 mAckSeq = seq;
                 mSoon = 5;
                 break;
+#ifndef NO_DIAG
+            case 15:  // DIAG [seconds(2)]: the diagnostics screen for that long (0 or none: about a minute)
+                mDiagLeft = netBodyLen >= 13 ? netBody[11] | (uint16_t)netBody[12] << 8 : 0;
+                if (!mDiagLeft) mDiagLeft = 60;
+                pr("cmd: diagnostics for %u s\n", mDiagLeft);
+                mAckSeq = seq;
+                diagShow();
+                mSoon = 5;
+                break;
+#endif
             case 13:  // STORAGE: does not return
                 mAckSeq = seq;
                 storageMode();
@@ -875,6 +924,9 @@ static void runMode(void) {
             // a missed check-in: try again soon, whatever the interval. With 30 minutes a lost AP would otherwise
             // take 3 x 30 minutes to notice; the interval itself is kept and applies again once an AP answers
             if (misses && s > MISS_RETRY_S) s = MISS_RETRY_S;
+#ifndef NO_DIAG
+            if (mDiagLeft && s > mDiagLeft) s = mDiagLeft;  // wake when the diagnostics screen should end
+#endif
             mSinceScan += s;
             mSinceBatt += s;
             if (misses) {
@@ -885,6 +937,12 @@ static void runMode(void) {
             CRUMB_DO(crumbSlept(s));
             doSleep((uint32_t)s * 1000UL);
             CRUMB(0x0C);
+#ifndef NO_DIAG
+            if (mDiagLeft) {
+                mDiagLeft = mDiagLeft > s ? mDiagLeft - s : 0;
+                if (!mDiagLeft) diagEnd();
+            }
+#endif
         }
         mLastWake = wakeCode(wakeReason);
         if (mLastWake) mPend |= P_WAKE;

@@ -2,6 +2,11 @@
 #include "mem.h"
 #include "crumb.h"
 #include "nfc.h"
+#ifdef NO_DIAG
+#define DIAG_FEAT 0
+#else
+#define DIAG_FEAT (1 << 11)  // 11: DIAG
+#endif
 
 #include "asmUtil.h"
 #include "g5dec.h"
@@ -83,7 +88,7 @@ static void build(void) {
     // features: bit1 NFC, bit4 temperature, bit5 battery sense, bit6 REDRAW, bit7 NFC writing. Every M2 board has the
     // NFC footprint (NFC_TYPE), but only some carry the chip: the NFC bits follow the chip found at boot
     tlvStart(0x0A, 2);
-    put16((1 << 4) | (1 << 5) | (1 << 6) | (1 << 9) | (nfcAddr ? (1 << 1) | (1 << 7) : 0));  // 9: STORAGE
+    put16((1 << 4) | (1 << 5) | (1 << 6) | (1 << 9) | DIAG_FEAT | (nfcAddr ? (1 << 1) | (1 << 7) : 0));  // 9: STORAGE
     putStr(0x0B, HW_STRING);
     // G5: most colour changes one line may have (the decoder stops at G5_MAX_LINE_FLIPS stored flips; 2 of margin
     // for the end-of-line codes). The coordinator sends busier images raw

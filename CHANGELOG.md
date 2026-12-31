@@ -9,6 +9,11 @@ For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_
   left), and a little less energy per check-in. A plain `make` still logs; `LOG=1 ./release.sh` builds the release
   set with the log.
 - `OTA_URL=none ./release.sh` works (make took the variable from the environment).
+- **Diagnostics screen** (command DIAG 15 `[seconds]`, identify feature bit 11): MAC, firmware and last reset, battery
+  and temperature, signal both ways, channel and AP, interval; then the picture again. Release builds only (debug
+  builds with the log are full on several boards).
+- **Long-term sleep:** the "sleeping" screen is redrawn once a day (was once a week).
+- The large font has a capital D.
 
 ## 0022
 

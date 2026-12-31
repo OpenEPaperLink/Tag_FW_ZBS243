@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASCII = "".join(chr(c) for c in range(32, 127))
 # what the large lines need: pairing codes (a-z without l and o, '-'), "Paired!", "Sleeping", numbers
-LARGE = " !-0123456789AEFLOPSZ" + "abcdefghijklmnopqrstuvwxyz"
+LARGE = " !-0123456789ADEFLOPSZ" + "abcdefghijklmnopqrstuvwxyz"
 
 
 def render(ttf, px, chars):

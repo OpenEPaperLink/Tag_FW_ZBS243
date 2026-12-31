@@ -31,6 +31,8 @@ endif
 FLAGS += -DOEPL_PRINTF_H='"$(SDK)/printf.h"'
 ifdef QUIET
 FLAGS += -DQUIET  # no UART log: the release option for boards short of flash
+else
+FLAGS += -DNO_DIAG  # with the log several boards are full: debug builds have no diagnostics screen
 endif
 FLAGS += -I. -Iepd -Iinclude -I../third_party/g5 -I$(SDK) -I$(SDK)/board -I$(SDK)/soc/zbs243 -I$(SDK)/soc -I$(SDK)/cpu/8051
 LDFLAGS = --code-size 0xF800

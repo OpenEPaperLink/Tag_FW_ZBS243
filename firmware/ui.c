@@ -96,7 +96,7 @@ void uiShowPaired(void) {
 
 // ---- power-save overlay -------------------------------------------------------------------------------------------
 // "no signal" icon (+ battery icon when low) and "Sleeping. Reboot tag to continue", drawn over the stored image (or
-// on white). Moved by a few pixels at every weekly refresh, in an 8-step pattern, against ghosting.
+// on white). Moved by a few pixels at every daily refresh, in an 8-step pattern, against ghosting.
 uint8_t __xdata uiSleepWeek;
 bool __xdata uiOvlNoSig, uiLowBatt;  // icons the overlay shows
 
@@ -139,3 +139,13 @@ static bool blankOnce(void) {  // storage mode: white on every plane, a full ref
 }
 
 void uiShowBlank(void) { uiSession(blankOnce); }
+
+#ifndef NO_DIAG
+static bool diagOnce(void) {
+    if (!begin()) return false;
+    screenDiag();
+    return end();
+}
+
+void uiShowDiag(void) { uiSession(diagOnce); }
+#endif

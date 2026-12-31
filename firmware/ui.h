@@ -15,6 +15,7 @@ extern bool __xdata uiEpdOff;
 extern uint8_t __xdata uiSleepWeek;        // power-save refresh count (anti-ghosting offset)
 extern bool __xdata uiOvlNoSig, uiLowBatt;  // overlay icons: no signal, battery
 void uiOverlay(void);                        // draw it (panel set up, image data already sent)
+void uiShowDiag(void);                       // diagnostics screen (diagText), full refresh
 void uiShowBlank(void);                      // storage mode: white, full refresh
 void uiShowSleeping(void);                   // no image: overlay on white
 #endif

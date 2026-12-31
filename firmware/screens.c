@@ -175,7 +175,23 @@ void screenPaired(uint8_t channel, const uint8_t __xdata *mac) {
     footer();
 }
 
-// power-save: nearly white, the text at another place every week, so nothing burns in
+#ifndef NO_DIAG
+// Diagnostics (command DIAG): a title, then as many of the lines as fit
+char __xdata diagText[DIAG_LINES][24];
+void screenDiag(void) {
+    static uint8_t __xdata i;
+    mY = row(TOP);
+    if (txtWidth(TXT_LARGE, "Diagnostics") + 2 * MARGIN <= PIC_W) line(TXT_LARGE, false, "Diagnostics");
+    else line(TXT_SMALL, false, "Diagnostics");
+    for (i = 0; i < DIAG_LINES; i++) {
+        if (mY + txtSlot(TXT_SMALL) > PIC_H) break;
+        line(TXT_SMALL, false, diagText[i]);
+    }
+}
+
+#endif
+
+// power-save: nearly white, the text at another place every day, so nothing burns in
 void screenSleeping(uint8_t week) {
     static const uint8_t __code px[8] = {0, 70, 100, 30, 85, 15, 55, 45}, py[8] = {0, 60, 15, 100, 85, 45, 30, 75};
     static int16_t __xdata w, h, x;
