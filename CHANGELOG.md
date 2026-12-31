@@ -3,7 +3,7 @@
 The OEPL2 tag firmware's versions (`FW_VERSION` in `firmware/net.h`). Each release's notes are its section here.
 For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_ZBS243/tree/oepl1-final).
 
-## Unreleased
+## 0028
 
 - **Tags that never woke up again:** after an image or a command the tag checks in again at once. When that check-in
   got no answer (a busy or restarting AP, a transfer cut off) the tag slept for 0 seconds, which the sleep timer takes as
