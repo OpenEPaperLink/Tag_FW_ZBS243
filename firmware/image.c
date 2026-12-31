@@ -4,22 +4,29 @@
 #include "aes.h"
 #include "asmUtil.h"
 #include "ccm8.h"
+#ifndef SEG_UK  // the segmented tag (no external flash) uses only the transfer, for firmware into internal flash
 #include "eeprom.h"
 #include "g5dec.h"
+#endif
 #include "mem.h"
 #include "net.h"
 #include "nfc.h"
 #include "power.h"
 #include "printf.h"
+#ifndef SEG_UK
 #include "screen.h"
+#endif
 #include "ui.h"
 #include "ota.h"
 #include "store.h"
+#ifndef SEG_UK
 #include "tagtype.h"
+#endif
 #include "timer.h"
 #include "wdt.h"
 #include "crumb.h"
 
+#ifndef SEG_UK
 #define PLANE_SIZE ((uint16_t)((uint32_t)SCREEN_WIDTH * SCREEN_HEIGHT / 8))  // 32-bit: 400 x 300 overflows 16 bits
 #define DATATYPE_RAW_1BPP 0x20
 #define DATATYPE_RAW_2BPP 0x21
@@ -51,6 +58,7 @@ void imageForget(void) {  // storage mode: no stored image after the next boot
     powerDown(PWR_EEPROM);
     imageId = 0;
 }
+#endif
 
 static uint8_t popcount16(uint16_t v) {
     uint8_t n = 0;
@@ -153,6 +161,7 @@ static void collect(uint16_t win) {
             if (elapsed(last, win)) break;
             continue;
         }
+#ifndef SEG_UK  // (firmware comes authenticated only: PART_AUTH)
         uint8_t q = netQueued();
         if (q != seen) {
             seen = q;
@@ -161,6 +170,7 @@ static void collect(uint16_t win) {
         }
         if (q >= need) break;
         if ((seen || win > 30) && elapsed(last, win)) break;
+#endif
     }
 }
 
@@ -174,11 +184,14 @@ static void drain(void) {
     CRUMB(0x79);
     while (netQueued()) {
         uint8_t t = netNextQueued(mKey, KEYID_TAG);
+#ifndef SEG_UK
         if (t == MSG_PART && !mAuthOnly && netBodyLen >= 8) {
             // echoCtr(4) block(2) part(1) data
             if (rd32(netBody) < mFirstCtr || rd16(netBody + 4) != mBlock) continue;
             takePart(netBody[6], netBody + 7, netBodyLen - 7);
-        } else if (t == MSG_BLOCK_WAIT && netBodyLen >= 8) {
+        } else
+#endif
+        if (t == MSG_BLOCK_WAIT && netBodyLen >= 8) {
             // imageId(4) block(2) waitMs(2), plain: a forged one only makes us listen a little longer (bounded)
             if (rd32(netBody) == mId && rd16(netBody + 4) == mBlock) {
                 mWaitMs = rd16(netBody + 6);
@@ -205,6 +218,7 @@ static bool blockMacOk(void) {
     return diff == 0;
 }
 
+#ifndef SEG_UK
 static void writeHeader(uint32_t size, uint8_t type) {
     struct ImgHdr __xdata h;
     h.magic[0] = 'O';
@@ -216,6 +230,7 @@ static void writeHeader(uint32_t size, uint8_t type) {
     h.type = type;
     eepromWrite(IMG_HDR_ADDR, &h, sizeof(h));
 }
+#endif
 
 struct ImgReq __xdata imgReq;
 
@@ -230,6 +245,15 @@ bool imageFetch(const uint8_t __xdata *key) {
     static bool __xdata fw;
     CRUMB(0x70);
     t0 = timerGet();
+#ifdef SEG_UK  // firmware only, into the internal flash stage (ota.c)
+#ifdef SEG_NO_OTA
+    return false;  // a build with the log reaches into the stage
+#endif
+    fw = true;
+    if (type != DATATYPE_FW || size == 0 || size > OTA_STAGE_MAX || !(flags & IMG_FLAG_AUTH_ONLY)) return false;
+    dest = OTA_STAGE;
+    otaStageBegin();
+#else
     fw = type == DATATYPE_FW || type == DATATYPE_NFC;  // staged in the OTA region, not shown
     if (size == 0 || size > (type == DATATYPE_NFC ? 2048UL : fw ? FW_MAX_SIZE : 2UL * PLANE_SIZE)) return false;
     if (type != DATATYPE_RAW_1BPP && type != DATATYPE_RAW_2BPP && type != DATATYPE_G5 && !fw) return false;
@@ -237,6 +261,7 @@ bool imageFetch(const uint8_t __xdata *key) {
     if (!eepromOk) return false;
     dest = fw ? otaBase() : IMG_DATA_ADDR;
     if (!dest) return false;
+#endif
     mId = id;
     mKey = key;
     mAuthOnly = flags & IMG_FLAG_AUTH_ONLY;
@@ -249,8 +274,10 @@ bool imageFetch(const uint8_t __xdata *key) {
         aesBlock(key, mKmac);
     }
     nblocks = (size + 1023) >> 10;
+#ifndef SEG_UK  // (internal flash: each 1 KB page is erased as its block is written)
     if (fw) eepromErase(dest, (size + 4095) >> 12);
     else eepromErase(IMG_HDR_ADDR, 1 + ((size + 4095) >> 12));
+#endif
     CRUMB(0x77);
     CRUMB_ARG(netQueued());  // more than 16: the free count wrapped (RX bookkeeping race)
     CRUMB(0x72);
@@ -290,7 +317,14 @@ bool imageFetch(const uint8_t __xdata *key) {
             return false;
         }
         CRUMB(0x7B);
+#ifdef SEG_UK
+        if (!otaStageBlock(mBlock, scratch1k, mBlockLen)) {
+            pr("img: block %u not stored\n", mBlock);
+            return false;
+        }
+#else
         eepromWrite(dest + ((uint32_t)mBlock << 10), scratch1k, mBlockLen);
+#endif
         CRUMB(0x7C);
     }
     if (fw) {  // nothing to show; the screen keeps its image
@@ -298,11 +332,13 @@ bool imageFetch(const uint8_t __xdata *key) {
         pr(" in %lu ms\n", (timerGet() - t0) / TIMER_TICKS_PER_MS);
         return true;
     }
+#ifndef SEG_UK
     writeHeader(size, type);
     imageId = id;
     mType = type;
     pr("img: %lu B (%s, %02x) %lu ms, %u req, %u waits\n", size, mAuthOnly ? "auth-only" : "encrypted",
        type, (timerGet() - t0) / TIMER_TICKS_PER_MS, imageRequests, imageWaits);
+#endif
     return true;
 }
 #undef id
@@ -310,6 +346,7 @@ bool imageFetch(const uint8_t __xdata *key) {
 #undef type
 #undef flags
 
+#ifndef SEG_UK
 // ---- drawing ----------------------------------------------------------------------------------------------------
 // Some panels (EPD_BYTEWISE_CS, e.g. the 2.7" UC) need chip select toggled around every data byte, as OEPL does;
 // a stream under one select comes out as garbage on them.
@@ -423,3 +460,4 @@ void imageDraw(void) {
     if (imageId) uiSession(drawOnce);
     CRUMB(0x75);
 }
+#endif  // !SEG_UK

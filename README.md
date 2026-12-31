@@ -14,7 +14,8 @@ Dmitry Grinberg's ZBS243 work and the OpenEPaperLink tag firmware.
 
 ## What it does
 
-- **Pairing** with a 16-letter code on the screen; a per-tag key, kept through reboots and updates.
+- **Pairing** with a 16-letter code on the screen (16 digits on the segmented tag); a per-tag key, kept through
+  reboots and updates.
 - **Pictures** as raw 2-bit or G5, authenticated per block, stored in the tag's EEPROM; a redraw with status icons
   (no signal, low battery).
 - **Several APs:** scans channels, picks the best AP, moves on when one goes quiet.

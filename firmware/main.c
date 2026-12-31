@@ -30,6 +30,9 @@
 #include "uart.h"
 #include "ui.h"
 #include "wdt.h"
+#ifdef SEG_UK
+#include "segui.h"
+#endif
 
 int8_t adcSampleTemperature(void) __reentrant;
 
@@ -39,13 +42,23 @@ int8_t adcSampleTemperature(void) __reentrant;
 static const uint8_t __code __at(0x008b) oepl1Magic[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
 static const uint8_t __code kChannels[4] = {15, 20, 25, 26};
+#ifdef SEG_UK
+// the segmented display shows digits only: 15 random digits and a Luhn check digit, on two pages (segui.c)
+static const char __code kAlpha[] = "0123456789";
+#define ALPHA_N 10
+#define ALPHA_LIMIT 250  // random bytes below this give an unbiased digit
+#else
 static const char __code kAlpha[] = "abcdefghijkmnpqrstuvwxyz";  // 24 letters, no l / o
+#define ALPHA_N 24
+#define ALPHA_LIMIT 240
+#endif
 
 // Luhn mod 24 check letter over the code's letters (catches every single wrong letter and nearly every swap of
-// neighbours), so the web UI can reject a mistyped code before anything is sent to a tag
+// neighbours), so the web UI can reject a mistyped code before anything is sent to a tag. Mod 10 (the usual Luhn
+// check digit) on the segmented tag
 static uint8_t alphaIndex(char c) {
     uint8_t i;
-    for (i = 0; i < 24; i++)
+    for (i = 0; i < ALPHA_N; i++)
         if (kAlpha[i] == c) return i;
     return 0;
 }
@@ -55,9 +68,9 @@ static char luhnCheck(const char __xdata *s, uint8_t n) {
     while (n--) {
         add = factor * alphaIndex(s[n]);
         factor = factor == 2 ? 1 : 2;
-        sum = (sum + add / 24 + add % 24) % 24;
+        sum = (sum + add / ALPHA_N + add % ALPHA_N) % ALPHA_N;
     }
-    return kAlpha[(24 - sum) % 24];
+    return kAlpha[(ALPHA_N - sum) % ALPHA_N];
 }
 
 static char __xdata mCode[CODE_LEN];
@@ -190,6 +203,11 @@ static void diagEnd(void) {  // back to the picture (or the paired screen withou
 }
 #endif
 
+#ifdef AWAKE_TEST
+static uint32_t __xdata mAwakeT0;
+#endif
+static void storageMode(void);  // used by the command handler, above its definition (all builds)
+
 static void lostAp(void) {
     if (!uiOvlNoSig && mWithoutAp > NOSIG_S) {
         pr("no AP for %lu s: no-signal icon\n", mWithoutAp);
@@ -259,7 +277,7 @@ static void makeCode(void) {
         blk[0] = ctr++;
         aesBlock(seed, blk);
         for (i = 0; i < 16 && n < CODE_DATA; i++)
-            if (blk[i] < 240) mCode[n++] = kAlpha[blk[i] % 24];
+            if (blk[i] < ALPHA_LIMIT) mCode[n++] = kAlpha[blk[i] % ALPHA_N];
     }
     for (i = 0; i < 16; i++) seed[i] = blk[i] = 0;
     mCode[CODE_DATA] = luhnCheck(mCode, CODE_DATA);
@@ -354,6 +372,15 @@ static void pairingMode(void) {
         if (r == 2) break;
         powerDown(PWR_RADIO);
         cycles++;
+#ifdef SEG_UK
+        // two pages: they alternate while someone may be reading them (the first 10 minutes, and while a coordinator
+        // waits for the code: every 6 s), else page 1 stays
+        if (lockedCh || cycles < 60) {
+            if (!lockedCh || (cycles & 1)) uiCodePage(uiCodePageNow() ^ 1);
+        } else if (uiCodePageNow()) {
+            uiCodePage(0);
+        }
+#endif
         {
             uint32_t ms = lockedCh ? 3000UL : cycles < 60 ? 10000UL : cycles < 120 ? 60000UL : 600000UL;
             unpairedS += ms / 1000;
@@ -493,6 +520,7 @@ static void doFirmware(uint16_t seq) {
     mNow = true;
 }
 
+#ifndef SEG_UK  // (no NFC chip on the segmented tag)
 static uint8_t __xdata mNfcStatus = 0xFF;  // result of the last NFC write (NFC_*), reported once in TLV 07
 static uint16_t __xdata mNfcLen;
 
@@ -512,6 +540,7 @@ static void doNfc(uint16_t seq) {
     mAckSeq = seq;  // done either way (the status says how it went): never fetch it in a loop
     mNow = true;
 }
+#endif
 
 static void doImage(void) {
     uint16_t seq = rd16(netBody + 6);
@@ -519,6 +548,11 @@ static void doImage(void) {
     imgReq.size = rd32(netBody + 15);
     imgReq.type = netBody[19];
     imgReq.flags = netBody[20];
+#ifdef SEG_UK  // firmware only: no pictures or NFC content on the segmented tag (the coordinator sends none)
+    if (imgReq.type == DATATYPE_FW) doFirmware(seq);
+    else mAckSeq = seq;
+    return;
+#else
     if (imgReq.type == DATATYPE_FW) {
         doFirmware(seq);
         return;
@@ -546,6 +580,7 @@ static void doImage(void) {
         mFlags |= CI_XFER_FAIL;
     }
     mNow = true;  // report right away
+#endif
 }
 
 // ---- check-in body: flags, then only TLVs with something the AP has not had yet (OEPL2_Protocol spec/05-checkin.md)
@@ -576,12 +611,14 @@ static uint8_t buildBody(uint8_t __xdata *b) {
         tlv(0x05, 2, stage);
     }
     if (mRenderDone != 0xFFFFFFFFUL) tlv(0x06, 4, (const uint8_t __xdata *)&mRenderDone);  // the image now on screen
+#ifndef SEG_UK
     if (mNfcStatus != 0xFF) {  // result of the NFC write just done
         stage[0] = mNfcStatus;
         stage[1] = mNfcLen;
         stage[2] = mNfcLen >> 8;
         tlv(0x07, 3, stage);
     }
+#endif
     if (mPend & P_BATT) {
         stage[0] = mBattery;
         stage[1] = mBattery >> 8;
@@ -665,7 +702,9 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
             continue;
         }
         mRenderDone = 0xFFFFFFFFUL;  // the AP has it (any answer means the check-in arrived)
+#ifndef SEG_UK
         mNfcStatus = 0xFF;
+#endif
         checkinArrived();
         if (got == 2) {  // authenticated "nothing new": no decryption, same interval
             if (netBodyLen >= 9) mApRssi = netBody[8];
@@ -796,6 +835,21 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
                 mSoon = 5;
                 break;
 #endif
+#ifdef SEG_UK
+            case 19:  // SEGMENTS(id(4) digits(10) icons(2)): what the segmented display shows (segui.c)
+                if (netBodyLen >= 11 + 4 + SEG_DIGITS + 2) {
+                    uint8_t i;
+                    imageId = rd32(netBody + 11);
+                    for (i = 0; i < SEG_DIGITS; i++) segDigits[i] = netBody[15 + i] & 0x7F;
+                    segIcons = (netBody[15 + SEG_DIGITS] | (uint16_t)netBody[16 + SEG_DIGITS] << 8) & ((1u << SEG_ICONS) - 1);
+                    pr("cmd: segments %lu\n", imageId);
+                    segShow();
+                    if (segShowOk()) mRenderDone = imageId;  // TLV 06 in the check-in that follows right away
+                }
+                mAckSeq = seq;
+                mNow = true;
+                break;
+#endif
             case 13:  // STORAGE: does not return
                 mAckSeq = seq;
                 storageMode();
@@ -866,7 +920,13 @@ static void runMode(void) {
     // "paired" is drawn after the first check-in that reached the coordinator: after a pairing, and also after a boot
     // of a paired tag without an image (a power cut before it was drawn left the used code on screen; a firmware
     // update left "Updating...")
+#ifdef SEG_UK
+    // no content survives a restart in RAM, but the panel still shows it: nothing is drawn until the coordinator
+    // sends it again (it does after a boot); "paired" only after a pairing
+    if (mFlags & CI_PAIRED) uiPairedPending = true;
+#else
     if ((mFlags & CI_PAIRED) || !imageId) uiPairedPending = true;
+#endif
     // a restart forgets what was drawn over the image (the no-signal and battery icons, power-save's "sleeping"):
     // redraw the stored image once the coordinator has the first check-in (one refresh per boot)
     else uiImagePending = true;
@@ -976,7 +1036,13 @@ static void runMode(void) {
             }
             CRUMB(0x0B);
             CRUMB_DO(crumbSlept(s));
+#ifdef AWAKE_TEST  // test build: how long the tag was awake since the last wake (timer ticks run only while awake)
+            pr("awake %lu us\n", (timerGet() - mAwakeT0) * 1000UL / TIMER_TICKS_PER_MS);
+#endif
             doSleep((uint32_t)s * 1000UL);
+#ifdef AWAKE_TEST
+            mAwakeT0 = timerGet();
+#endif
             CRUMB(0x0C);
 #ifndef NO_DIAG
             if (mDiagLeft) {

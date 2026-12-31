@@ -78,6 +78,10 @@ static void configUART(bool setup) {
     uartActive = setup;
 }
 
+#ifdef SEG_UK  // no external flash and no SSD panel: the SEM9010 is driven by segdisp.c alone
+#include "segdisp.h"
+static void configEEPROM(bool setup) { (void)setup; }
+#else
 static void configEEPROM(bool setup) {
     if (setup == eepromActive) return;
     if (setup) {
@@ -89,6 +93,7 @@ static void configEEPROM(bool setup) {
     }
     eepromActive = setup;
 }
+#endif
 
 bool __xdata epdOk;  // the last epdSetup() got answers from the panel
 
@@ -103,6 +108,7 @@ void powerUp(uint8_t parts) {
         wdt30s();
     }
     if (parts & PWR_UART) configUART(true);
+#ifndef SEG_UK
     if (parts & PWR_EPD) {
         configSPI(true);
         epdConfigGPIO(true);
@@ -112,6 +118,7 @@ void powerUp(uint8_t parts) {
         configSPI(true);
         configEEPROM(true);
     }
+#endif
     if (parts & PWR_RADIO) {
         radioInit();
         radioRxFilterCfg(mSelfMac, 0x10000, OEPL2_PAN);
@@ -135,6 +142,7 @@ void powerDown(uint8_t parts) {
         RADIO_command = 0xC5;
         CFGPAGE = cfgPg;
     }
+#ifndef SEG_UK
     if (parts & PWR_EEPROM) {
         eepromDeepPowerDown();
         eepromPrvDeselect();
@@ -146,10 +154,14 @@ void powerDown(uint8_t parts) {
         epdConfigGPIO(false);
     }
     if (!eepromActive && !epdGPIOActive) configSPI(false);
+#endif
 }
 
 // At power-on the panel controller sits in its power-on standby, which on some controllers (2.7" UC: ~25 uA)
 // costs far more than deep sleep. Send it to deep sleep once at boot; drawing does it after every refresh anyway.
+#ifdef SEG_UK
+void epdSleepAtBoot(void) { segPinsSleep(); }  // controller unpowered, its pins low
+#else
 void epdSleepAtBoot(void) {  // what OEPL's boot splash leaves behind, without drawing: panel set up, then to sleep
     powerUp(PWR_EPD);
     powerDown(PWR_EPD);
@@ -164,6 +176,7 @@ uint16_t readBatteryMv(void) {
     epdConfigGPIO(false);
     return v;
 }
+#endif
 
 #ifdef RFWAKE_DEBUG
 // test build: what the RF-wake write acts on. Read only: CFGPAGE and the byte at 0xDFF4 in the current page and in
@@ -258,9 +271,22 @@ void doSleep(uint32_t ms) {
     P0PULL = 1;
     P1DIR = 0x86;
     P1PULL = 0x86;
+#ifdef SEG_UK
+    // segmented tag: P0.0-P0.2 (SPI), P1.6 (clock), P1.7 (reset) and P2.0-P2.2 (BUSY, nCS, controller power) go
+    // to the SEM9010, which is unpowered in sleep: all driven low, no pulls, so nothing feeds it through its pins
+    P0DIR = 0;
+    P0PULL = 0;
+    P1DIR = 0x06;
+    P1PULL = 0x06;
+    P1 = 0;
+    P2DIR = 0;
+    P2 = 0;
+    P2PULL = 0;
+#else
     P2DIR = 7;
     P2 = 0;
     P2PULL = 5;
+#endif
     spiActive = false;
     uartActive = false;
     eepromActive = false;

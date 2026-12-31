@@ -31,7 +31,7 @@ endif
 FLAGS += -DOEPL_PRINTF_H='"$(SDK)/printf.h"'
 ifdef QUIET
 FLAGS += -DQUIET  # no UART log: the release option for boards short of flash
-else
+else ifneq ($(BUILD),SEG_UK)
 FLAGS += -DNO_DIAG  # with the log several boards are full: debug builds have no diagnostics screen
 endif
 FLAGS += -I. -Iepd -Iinclude -I../third_party/g5 -I$(SDK) -I$(SDK)/board -I$(SDK)/soc/zbs243 -I$(SDK)/soc -I$(SDK)/cpu/8051
@@ -47,12 +47,28 @@ endif
 OEPL_SRCS = $(EPD_ORIG) soc/zbs243/soc.c soc/zbs243/wdt.c soc/zbs243/sleep.c soc/zbs243/spi.c \
             soc/zbs243/timer.c soc/zbs243/flash.c soc/zbs243/temperature.c \
             cpu/8051/aes.c $(if $(QUIET),,cpu/8051/printf.c) cpu/8051/asmUtil.c cpu/8051/cpu.c cpu/8051/random.c
-ifeq ($(APP),main)
+ifeq ($(BUILD),SEG_UK)
+# firmware updates stage the new image in internal flash behind the running one (ota.h): each at most 0x7C00. Only the
+# release build (QUIET=1) is that small: a build with the log runs into the stage, so it takes no firmware updates
+ifdef QUIET
+CODE_MAX = 31744
+else
+FLAGS += -DSEG_NO_OTA
+endif
+# the segmented tag (Solum SLT-EM007 UK, OEPL type F0): SEM9010 segment display, no external flash, no NFC
+FLAGS += -DSEG_UK -DHW_TYPE=0xF0 -DHW_STRING='"SEG_UK"' -DNO_DIAG -DEPD_SSDVAR  # EPD_SSDVAR: only for printf.c's writeCharEPD declaration (a no-op in segui.c)
+endif
+ifeq ($(APP)$(BUILD),mainSEG_UK)
+LOCAL_SRCS = uart_zbs.c crumb.c main.c radio.c ccm8.c power.c store.c net.c entropy.c ident.c battery.c stubs.c segdisp.c segui.c image.c ota.c segcopy.c
+else ifeq ($(APP),main)
 LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c crumb.c main.c radio.c ccm8.c power.c store.c net.c ui.c entropy.c image.c ident.c ota.c epdtiming.c battprobe.c battery.c nfc.c text.c screens.c stubs.c g5dec.c $(EPD_SRC)
 else
-LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c crumb.c $(APP).c radio.c ccm8.c power.c store.c entropy.c stubs.c $(EPD_SRC)
+LOCAL_SRCS = sdk/eeprom.c sdk/boardcommon.c uart_zbs.c crumb.c $(APP).c radio.c ccm8.c power.c store.c entropy.c stubs.c nfc.c $(EPD_SRC) $(if $(findstring seg,$(APP)),segdisp.c)
 endif
 
+ifeq ($(BUILD),SEG_UK)
+OEPL_SRCS := $(filter-out cpu/8051/random.c,$(OEPL_SRCS))  # unused, and every byte counts twice here
+endif
 LOCAL_OBJS = $(patsubst %.c,$(OUT)/%.rel,$(LOCAL_SRCS))
 OEPL_OBJS  = $(patsubst %.c,$(OUT)/oepl/%.rel,$(OEPL_SRCS))
 
@@ -73,6 +89,7 @@ $(OUT)/fw.bin: $(OUT)/fw.ihx
 	objcopy $< $@ -I ihex -O binary
 	@ls -l $@ | awk '{print "size:", $$5, "bytes"}'
 	@test $$(stat -c %s $@) -le 63488 || { echo "ERROR: firmware reaches 0xF800 (the infopage backup page, store.c)"; rm -f $@; exit 1; }
+	@test $$(stat -c %s $@) -le $(or $(CODE_MAX),63488) || { echo "ERROR: firmware is over $(CODE_MAX) bytes: two images no longer fit in internal flash (ota.h)"; rm -f $@; exit 1; }
 	@grep -E "^(XSEG|PSEG|DSEG|ISEG)" $(OUT)/fw.map 2>/dev/null | head -0
 
 clean:

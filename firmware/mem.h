@@ -22,14 +22,16 @@
 #define IDENT_BLOB_MAX  255  // identify TLVs (ident.c): ~200 with a full name (inside the union: no more RAM)
 #define OTA_WINDOW      128  // otaCheck() scans the new image in 128-byte steps...
 #define OTA_OVERLAP     48   // ...with this much overlap, so a marker never straddles unseen
-#define UPDATER_MAX     160  // the self-updater's code (sdk/boardcommon.c), on its way to flash page 63
+#define UPDATER_MAX     192  // the self-updater's code (sdk/boardcommon.c; the segmented tag's copier, segcopy.c), on its way to page 63
 #define LUT_MAX         150  // an SSD panel's waveform, read, modified and written back (epd/ssd-var.c)
 
 union AwakeRam {
+#ifndef SEG_UK  // the segmented tag has no pictures
     struct {                                     // image.c drawG5(): decoding a G5 image to the panel
         G5DECIMAGE dec;
         uint8_t line[SCREEN_WIDTH / 8 + 1];
     } g5;
+#endif
     uint8_t identBlob[IDENT_BLOB_MAX];           // ident.c identSend(): built, then sent in parts
     uint8_t otaWindow[OTA_WINDOW + OTA_OVERLAP]; // ota.c otaCheck(): looking for the firmware marker
     uint8_t updater[UPDATER_MAX];                // sdk/boardcommon.c selfUpdate(): right before the reset

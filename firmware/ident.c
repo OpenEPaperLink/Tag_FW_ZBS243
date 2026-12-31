@@ -3,6 +3,10 @@
 #include "mem.h"
 #include "crumb.h"
 #include "nfc.h"
+#ifdef SEG_UK
+#include "segdisp.h"
+#include "ota.h"
+#endif
 #ifdef NO_DIAG
 #define DIAG_FEAT 0
 #else
@@ -43,6 +47,46 @@ static void putStr(uint8_t t, const char __code *s) {
     while (n--) awake.identBlob[mLen++] = *s++;
 }
 
+#ifdef SEG_UK
+// TLV 17 SEGMENTS: the segmented display, for command SEGMENTS (19). `version digits icons groups`, then per group
+// `first count kind dotIcon dotAfter oneIcon` (kind 0 large, 1 small, 2 smallest; dotIcon: the icon that is this
+// group's decimal point, shown after digit dotAfter of the group; oneIcon: a "1" in front of the group; FF none),
+// then the icon names, comma-separated. Segment bits per digit: bit0..6 = a..g
+static const uint8_t __code kSegDesc[] = {
+    1, SEG_DIGITS, SEG_ICONS, 3,
+    0, 4, 0, SEGI_L_DOT, 1, SEGI_L_ONE,
+    6, 4, 1, SEGI_S_DOT, 1, SEGI_S_ONE,
+    4, 2, 2, 0xFF, 0xFF, 0xFF,
+    'b', 'g', ',', 'l', 'p', 'o', 'u', 'n', 'd', ',', 'l', 'o', 'n', 'e', ',', 'l', 'd', 'o', 't', ',', 'l', 'p', 'e',
+    'n', 'c', 'e', ',', 's', 'p', 'o', 'u', 'n', 'd', ',', 's', 'o', 'n', 'e', ',', 's', 'd', 'o', 't', ',', 's', 'p',
+    'e', 'n', 'c', 'e', ',', 'd', 'i', 'a', 'm', 'o', 'n', 'd', ',', 'a', 'r', 'r', 'o', 'w', ',', 's', 't', 'a', 'r',
+    ',', 'c', 'i', 'r', 'c', 'l', 'e', ',', 's', 'q', 'u', 'a', 'r', 'e'};
+
+static void build(void) {
+    uint8_t i;
+    mLen = 0;
+    tlvStart(0x01, 1);
+    put8(HW_TYPE);
+    tlvStart(0x02, 2);
+    put16(FW_VERSION);
+    putStr(0x08, "oepl2-zbs243-" HW_STRING);
+#ifdef OTA_URL
+    putStr(0x09, OTA_URL);
+#endif
+    // features: 4 temperature, 5 battery sense, 9 STORAGE, 14 SEGMENTS. No pictures or NFC (no external flash);
+    // firmware updates staged in internal flash (TLV 18)
+    tlvStart(0x0A, 2);
+    put16((1 << 4) | (1 << 5) | (1 << 9) | (1 << 14));
+    putStr(0x0B, HW_STRING);
+#ifndef SEG_NO_OTA
+    tlvStart(0x18, 4);  // FW_MAX: the largest firmware image it takes (staged in internal flash, ota.h)
+    put16(OTA_STAGE_MAX & 0xFFFF);
+    put16(OTA_STAGE_MAX >> 16);
+#endif
+    tlvStart(0x17, sizeof(kSegDesc));
+    for (i = 0; i < sizeof(kSegDesc); i++) put8(kSegDesc[i]);
+}
+#else
 static void build(void) {
     mLen = 0;
     tlvStart(0x01, 1);  // OEPL hw type
@@ -117,6 +161,7 @@ static void build(void) {
         put16(identEepromSize >> 16);
     }
 }
+#endif
 
 // Sending: round 1 sends every part; each later round sends the parts the AP's ASSOC_ACK did not list, plus the last
 // part when no ASSOC_ACK came (the AP answers only after the last part, or when a part completes its set).

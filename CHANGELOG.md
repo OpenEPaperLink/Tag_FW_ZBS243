@@ -3,7 +3,23 @@
 The OEPL2 tag firmware's versions (`FW_VERSION` in `firmware/net.h`). Each release's notes are its section here.
 For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_ZBS243/tree/oepl1-final).
 
-## 002B
+## 002C
+
+- **The segmented tag** (Solum SLT-EM007, UK version, OEPL type F0), build `SEG_UK`: a ZBS243 with a segment display
+  (two rows of digits, two small digits, icons, a background that can be black) and no external flash. See
+  [docs/boards.md](docs/boards.md#the-segmented-tag). On OEPL2 for the first time:
+  - **Pairing** with a 16-digit code (15 random digits and a check digit), shown on two pages that alternate
+  - **Content** with the new command SEGMENTS (OEPL2_Protocol spec/06, command 19): digits and icons, white on black
+    or black on white; the tag describes its display in identify TLV 17
+  - **Keys and settings** in the infopage, through the same store as every other board (with its backup page)
+  - **Firmware updates over the air**, received into the second half of the internal flash and checked completely
+    (every block, CRC, start vector, build name, battery) before a small copier puts it in place. A power cut during the
+    copy restarts it; only the two writes of the first page (about 30 to 130 ms per update) can leave a tag that
+    needs a programmer. The tag says how large an image it takes (identify TLV 18, FW_MAX), so a coordinator sends
+    nothing bigger. Builds with the UART log are too big for this and take no updates
+  - No pictures and no NFC (no flash for them)
+- The release set includes `SEG_UK`, so it carries its OTA URL like the other boards
+
 
 - **The tag's own name** (OEPL2_Protocol spec/06: command 18 NAME, identify TLV 16, feature bit 13): up to 19 plain
   characters (the room left in the settings record), kept on the tag, shown on the "AP Found" screen and second on the

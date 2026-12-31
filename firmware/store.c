@@ -196,7 +196,11 @@ bool storeLoadCode(char __xdata *code) {
     flashRead(FLASH_INFOPAGE_ADDR + IP_CODE, rec, sizeof(rec));
     if (!magicIs(rec, kCodeMagic)) return false;
     for (i = 0; i < CODE_LEN; i++) {
+#ifdef SEG_UK
+        if (rec[4 + i] < '0' || rec[4 + i] > '9') return false;  // digits on the segmented tag
+#else
         if (rec[4 + i] < 'a' || rec[4 + i] > 'z') return false;
+#endif
         code[i] = rec[4 + i];
     }
     return true;

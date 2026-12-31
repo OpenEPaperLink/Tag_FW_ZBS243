@@ -80,8 +80,11 @@ bool netSendJoinReq(void) {
     p[6] = SCREEN_WIDTH >> 8;
     p[7] = SCREEN_HEIGHT & 0xFF;
     p[8] = SCREEN_HEIGHT >> 8;
-#endif
     p[9] = 3;  // BWR
+#else  // segmented: no pixels
+    p[5] = p[6] = p[7] = p[8] = 0;
+    p[9] = 2;
+#endif
     p[10] = 1;
     p[11] = netJoinRejects;  // the coordinator sees a wrong code from this going up
     return send(h + 12);
