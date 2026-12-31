@@ -67,6 +67,10 @@ static uint16_t __xdata mBattery;
 static int8_t __xdata mTemp;
 static int8_t __xdata mApRssi;   // the AP's reading of our last frame (from REPLY)
 static uint16_t __xdata mInterval;
+// check in again at once (an image or command was handled). Was mInterval = 0: a "nothing new" reply keeps the interval,
+// so the tag checked in again and again, and when one of those was missed it slept for 0 s, which sleepForMsec() takes
+// as ~49 days (tags that never woke after a transfer or an update)
+static bool __xdata mNow;
 static uint8_t __xdata mCheckins;
 #ifdef PS_TEST
 #define MAX_INTERVAL 20U  // test build: quick missed rounds
@@ -460,7 +464,7 @@ static void doFirmware(uint16_t seq) {
     if (!imageFetch(netKa)) {
         powerDown(PWR_RADIO);
         mFlags |= CI_XFER_FAIL;
-        mInterval = 0;
+        mNow = true;
         return;
     }
     powerDown(PWR_RADIO);
@@ -480,7 +484,7 @@ static void doFirmware(uint16_t seq) {
         pr(r == OTA_SAME ? "ota: already running this firmware\n" : "ota: image refused (%u)\n", r);
         if (r != OTA_SAME) mFlags |= CI_OTA_REJECT;
     }
-    mInterval = 0;
+    mNow = true;
 }
 
 static uint8_t __xdata mNfcStatus = 0xFF;  // result of the last NFC write (NFC_*), reported once in TLV 07
@@ -493,14 +497,14 @@ static void doNfc(uint16_t seq) {
     if (!imageFetch(netKa)) {
         powerDown(PWR_RADIO);
         mNfcStatus = NFC_XFER;
-        mInterval = 0;
+        mNow = true;
         return;  // not acknowledged: the AP offers it again
     }
     powerDown(PWR_RADIO);
     mNfcLen = imgReq.size;
     mNfcStatus = nfcWrite(otaBase(), mNfcLen);
     mAckSeq = seq;  // done either way (the status says how it went): never fetch it in a loop
-    mInterval = 0;
+    mNow = true;
 }
 
 static void doImage(void) {
@@ -535,7 +539,7 @@ static void doImage(void) {
         powerDown(PWR_RADIO);
         mFlags |= CI_XFER_FAIL;
     }
-    mInterval = 0;  // report right away
+    mNow = true;  // report right away
 }
 
 // ---- check-in body: flags, then only TLVs with something the AP has not had yet (OEPL2_Protocol spec/05-checkin.md)
@@ -912,7 +916,10 @@ static void runMode(void) {
                 otaApply();
             }  // does not return
             if (mOtaPending) mOtaPending = 2;
-            if (!mInterval) continue;  // an image arrived / we moved: check in again now
+            if (mNow) {  // an image arrived / a command was handled: check in again now
+                mNow = false;
+                continue;
+            }
         } else if (++misses >= 3) {
             mHaveAp = false;  // look for an AP again
             misses = 0;
@@ -921,6 +928,8 @@ static void runMode(void) {
         {
             uint16_t s = mSoon ? mSoon : mInterval;  // 5 s after a command, else the interval
             mSoon = 0;
+            mNow = false;     // that check-in was missed: the usual retry below
+            if (s < 5) s = 5;  // never doSleep(0): that is ~49 days
             // a missed check-in: try again soon, whatever the interval. With 30 minutes a lost AP would otherwise
             // take 3 x 30 minutes to notice; the interval itself is kept and applies again once an AP answers
             if (misses && s > MISS_RETRY_S) s = MISS_RETRY_S;
