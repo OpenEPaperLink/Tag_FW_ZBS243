@@ -3,7 +3,9 @@
 The OEPL2 tag firmware's versions (`FW_VERSION` in `firmware/net.h`). Each release's notes are its section here.
 For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_ZBS243/tree/oepl1-final).
 
-## Unreleased
+## 0027
+
+Versions 0023 to 0026 were test builds only; 0027 has everything since 0022.
 
 - **Release builds have no UART log** (`QUIET=1`): about 6 KB less flash on every board (the 4.2" SSD had 110 bytes
   left), and a little less energy per check-in. A plain `make` still logs; `LOG=1 ./release.sh` builds the release
