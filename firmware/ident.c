@@ -1,4 +1,5 @@
 #include "store.h"
+#include "battery.h"
 #include "ident.h"
 #include "mem.h"
 #include "crumb.h"
@@ -47,12 +48,34 @@ static void putStr(uint8_t t, const char __code *s) {
     while (n--) awake.identBlob[mLen++] = *s++;
 }
 
+// TLV 19 battery types (spec/07): the one in use, the entry length, then per type: type, capacity in mAh (0: not
+// known, the builds don't know the cells), the icon's threshold, no firmware updates, the guard (no radio). This
+// firmware measures all three at rest (battery.h). As bytes: SDCC makes each put16() call cost more than its data
+#define LE(v) ((v) & 0xFF), ((v) >> 8)
+#define BATT_TYPES_BYTES 9, 0, 0, 0, LE(BATT_LOW_MV), LE(OTA_MIN_MV), LE(BATT_CRITICAL_MV), \
+                         1, 0, 0, LE(BATT_LOW_NIMH_MV), LE(OTA_MIN_MV), LE(BATT_CRITICAL_MV)
+#define BATT_TYPES_LEN 19  // entryLen and two entries of 9
+#ifndef SEG_UK  // (it has its TLV 19 in kSegDesc: every byte counts twice there)
+static const uint8_t __code kBattTypes[] = {BATT_TYPES_BYTES};
+_Static_assert(sizeof(kBattTypes) == BATT_TYPES_LEN, "kBattTypes: BATT_TYPES_LEN is wrong");
+static void putCode(const uint8_t __code *p, uint8_t n) {
+    while (n--) put8(*p++);
+}
+static void battTypes(void) {
+    tlvStart(0x19, 1 + sizeof(kBattTypes));
+    put8(setRec.flags & SET_NIMH ? 1 : 0);  // the type in use
+    putCode(kBattTypes, sizeof(kBattTypes));
+}
+#endif
+
 #ifdef SEG_UK
 // TLV 17 SEGMENTS: the segmented display, for command SEGMENTS (19). `version digits icons groups`, then per group
 // `first count kind dotIcon dotAfter oneIcon` (kind 0 large, 1 small, 2 smallest; dotIcon: the icon that is this
 // group's decimal point, shown after digit dotAfter of the group; oneIcon: a "1" in front of the group; FF none),
 // then the icon names, comma-separated. Segment bits per digit: bit0..6 = a..g
+#define SEG_DESC_LEN 105  // TLV 17's length (checked below)
 static const uint8_t __code kSegDesc[] = {
+    0x17, SEG_DESC_LEN,
     1, SEG_DIGITS, SEG_ICONS, 3,
     0, 4, 0, SEGI_L_DOT, 1, SEGI_L_ONE,
     6, 4, 1, SEGI_S_DOT, 1, SEGI_S_ONE,
@@ -60,7 +83,14 @@ static const uint8_t __code kSegDesc[] = {
     'b', 'g', ',', 'l', 'p', 'o', 'u', 'n', 'd', ',', 'l', 'o', 'n', 'e', ',', 'l', 'd', 'o', 't', ',', 'l', 'p', 'e',
     'n', 'c', 'e', ',', 's', 'p', 'o', 'u', 'n', 'd', ',', 's', 'o', 'n', 'e', ',', 's', 'd', 'o', 't', ',', 's', 'p',
     'e', 'n', 'c', 'e', ',', 'd', 'i', 'a', 'm', 'o', 'n', 'd', ',', 'a', 'r', 'r', 'o', 'w', ',', 's', 't', 'a', 'r',
-    ',', 'c', 'i', 'r', 'c', 'l', 'e', ',', 's', 'q', 'u', 'a', 'r', 'e'};
+    ',', 'c', 'i', 'r', 'c', 'l', 'e', ',', 's', 'q', 'u', 'a', 'r', 'e',
+    // what it uses (measured, release build at 3.0 V: docs/boards.md): TLV 12 asleep 1.5 uA, a check-in 313 uC;
+    // TLV 1A: new content 14.9 mC with its check-in, so the refresh 14.6 mC (no pictures: nothing per KB or image)
+    0x12, 3, 15, LE(3130),
+    0x1A, 8, 0, 0, 0, 0, 1, 0, LE(146),
+    0x19, 1 + BATT_TYPES_LEN, 0, BATT_TYPES_BYTES};  // TLV 19 with type 0 in use (build() changes it for NiMH)
+// the table is TLV 17 (2 + SEG_DESC_LEN), TLV 12 (5), TLV 1A (10), TLV 19 (3 + BATT_TYPES_LEN)
+_Static_assert(sizeof(kSegDesc) == 2 + SEG_DESC_LEN + 5 + 10 + 3 + BATT_TYPES_LEN, "kSegDesc: a TLV length is wrong");
 
 static void build(void) {
     uint8_t i;
@@ -83,8 +113,8 @@ static void build(void) {
     put16(OTA_STAGE_MAX & 0xFFFF);
     put16(OTA_STAGE_MAX >> 16);
 #endif
-    tlvStart(0x17, sizeof(kSegDesc));
-    for (i = 0; i < sizeof(kSegDesc); i++) put8(kSegDesc[i]);
+    for (i = 0; i < sizeof(kSegDesc); i++) put8(kSegDesc[i]);  // TLV 17, 12, 1A, 19
+    if (setRec.flags & SET_NIMH) awake.identBlob[mLen - BATT_TYPES_LEN - 1] = 1;  // TLV 19's type in use
 }
 #else
 static void build(void) {
@@ -160,6 +190,7 @@ static void build(void) {
         put16(identEepromSize);
         put16(identEepromSize >> 16);
     }
+    battTypes();
 }
 #endif
 

@@ -3,6 +3,20 @@
 The OEPL2 tag firmware's versions (`FW_VERSION` in `firmware/net.h`). Each release's notes are its section here.
 For OEPL1, see the tag [`oepl1-final`](https://github.com/OpenEPaperLink/Tag_FW_ZBS243/tree/oepl1-final).
 
+## 002E
+
+- **Battery type** (OEPL2_Protocol spec/06, command BATTERY 20): a tag can be told it runs on NiMH cells instead of
+  primary cells. It keeps that in its settings (also through an unpair and a new pairing) and reports it in identify
+  TLV 19, with its limits per type. For NiMH the low-battery icon comes on below 2400 mV instead of 2450 mV; no
+  firmware updates below 2400 mV and the guard below 2350 mV stay as they are, so on two NiMH cells a tag runs close
+  to its limits. Storage mode sets it back to primary cells. A coordinator 2.9.0 or later offers it (expert settings).
+- **The segmented tag says what it uses** (identify TLV 12 and 1A: asleep 1.5 µA, 313 µC a check-in, 14.6 mC a
+  refresh), for the coordinator's battery-life estimate. The other boards send no figures yet (not measured on a
+  current build).
+- Build: a failed `_Static_assert` stops the build (SDCC reports it only as a warning).
+
+002D was a test build only.
+
 ## 002C
 
 - **The segmented tag** (Solum SLT-EM007, UK version, OEPL type F0), build `SEG_UK`: a ZBS243 with a segment display

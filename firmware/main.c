@@ -97,6 +97,8 @@ static uint8_t __xdata mCheckins;
 #define BATT_PERIOD (4UL * 3600)    // battery + temperature: at boot (and so at the first join), then every 4 h
 #endif
 static uint32_t __xdata mSinceBatt = BATT_PERIOD;
+#define BATT_LOW_NOW (setRec.flags & SET_NIMH ? BATT_LOW_NIMH_MV : BATT_LOW_MV)  // the icon, for the battery type
+
 static bool __xdata mStorage;          // STORAGE received: confirming it, no other command
 static uint16_t __xdata mDiagLeft;     // seconds the diagnostics screen still stays (0: not shown)
 static uint8_t __xdata mSoon;         // seconds until the next check-in, overriding the interval once (0: none)
@@ -228,7 +230,7 @@ static void powerSave(void) {
         pr("ps: refresh %u", uiSleepWeek);
         mBattery = battGaugeMv();
         pr(", battery %u mV\n", mBattery);
-        uiLowBatt = mBattery && mBattery < 2450;
+        uiLowBatt = mBattery && mBattery < BATT_LOW_NOW;
         uiOvlNoSig = true;
         uiEpdRetry();  // one display session per day, even after earlier display trouble
         uiShowSleeping();  // white screen with the text and icons: the last image is gone
@@ -815,6 +817,15 @@ static uint8_t checkin(void) {  // returns 1 when a reply was processed
                 mSoon = 5;
                 break;
 #endif
+            case 20:  // BATTERY(type): 0 primary cells, 1 NiMH (SET_NIMH in the settings, kept on unpair); measured now
+                if (netBodyLen >= 12 && netBody[11] < 2) {
+                    setRec.flags = (setRec.flags & ~SET_NIMH) | (netBody[11] ? SET_NIMH : 0);
+                    storeSaveSettings();
+                    mSinceBatt = BATT_PERIOD;
+                }
+                mAckSeq = seq;
+                mSoon = 5;
+                break;
 #ifndef NO_DIAG
             case 18:  // NAME(name): 0-19 printable ASCII (NAME_MAX), empty clears it; anything else is ignored
                 if (netBodyLen <= 11 + NAME_MAX) {
@@ -894,6 +905,10 @@ static void storageMode(void) {
         storeSaveSettings();
     }
 #endif
+    if (setRec.flags & SET_NIMH) {  // and the battery type (spec/06)
+        setRec.flags &= ~SET_NIMH;
+        storeSaveSettings();
+    }
     storeForget();
     imageForget();
     rfWakeOn = false;
@@ -911,6 +926,7 @@ static void storageMode(void) {
 
 static void runMode(void) {
     uint8_t misses = 0, noAp = 0;
+    bool low;
     selectChannel(keyRec.channel);
     mInterval = keyRec.interval ? keyRec.interval : 30;
     powerUp(PWR_EEPROM);
@@ -979,9 +995,10 @@ static void runMode(void) {
             mTemp = adcSampleTemperature();
             pr("battery %u mV, %d C\n", mBattery, mTemp);
             mPend |= P_BATT;
-            if (mBattery < BATT_LOW_MV) mFlags |= CI_LOW_BATT;
-            if ((mBattery < BATT_LOW_MV) != uiLowBatt) {  // battery icon on or off
-                uiLowBatt = !uiLowBatt;
+            low = mBattery < BATT_LOW_NOW;
+            if (low) mFlags |= CI_LOW_BATT;
+            if (low != uiLowBatt) {  // battery icon on or off
+                uiLowBatt = low;
                 redrawStatus();
             }
         }

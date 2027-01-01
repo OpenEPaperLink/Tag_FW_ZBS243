@@ -74,9 +74,11 @@ OEPL_OBJS  = $(patsubst %.c,$(OUT)/oepl/%.rel,$(OEPL_SRCS))
 
 all: $(OUT)/fw.bin
 
+# SDCC reports a failed _Static_assert only as a warning (215): here it stops the build
 $(OUT)/%.rel: %.c $(wildcard *.h) $(wildcard fonts/*.h)
 	@mkdir -p $(dir $@)
-	$(CC) -c $< $(FLAGS) -o $@
+	@$(CC) -c $< $(FLAGS) -o $@ 2>$@.log; r=$$?; cat $@.log >&2; \
+	  if grep -q "static assertion failed" $@.log; then rm -f $@; exit 1; fi; exit $$r
 
 $(OUT)/oepl/%.rel: $(SDK)/%.c
 	@mkdir -p $(dir $@)

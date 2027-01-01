@@ -23,6 +23,7 @@ extern struct KeyRec __xdata keyRec;  // valid when storeHaveKey()
 // tag settings: survive an unpair (only a reflash with a cleared infopage removes them)
 #define SET_RF_WAKE 0x01
 #define SET_SLEPT 0x02  // power-save drew "sleeping" over the screen: redraw it after the restart (main.c)
+#define SET_NIMH 0x04   // battery type 1, NiMH cells (BATTERY, spec/06): the icon's threshold is BATT_LOW_NIMH_MV
 struct SetRec {
     uint8_t magic[4];  // "OP2S"
     uint8_t mac[8];    // MAC override (all FF: use the factory MAC at infopage 0x10)
